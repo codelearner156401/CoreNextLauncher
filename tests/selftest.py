@@ -670,7 +670,7 @@ def test_ui(root: Path) -> None:
     for _ in range(25):
         app.processEvents()
         time.sleep(0.03)
-    check("main tabs", window.tabs.count() == 6)
+    check("main tabs", window.tabs.count() == 7)
     check(
         "settings tab is last",
         window.tabs.tab_bar.tabText(window.tabs.count() - 1) == "设置",

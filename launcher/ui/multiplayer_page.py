@@ -9,8 +9,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QApplication,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -47,6 +48,8 @@ class MultiplayerPage(QWidget):
         self.current_version = ""
         self.game_dir: Path | None = None
         self.config = None
+        # Debounce: while a core is starting/running a second click must be a no-op.
+        self._starting = False
         self._session = easytier.LinkSession()
         self._busy = False
         self._bridge = _Bridge()
@@ -258,6 +261,9 @@ class MultiplayerPage(QWidget):
         self._start_link()
 
     def _start_link(self) -> None:
+        if self._starting or self._session.is_running():
+            self._append_log("联机已在进行中，已忽略本次点击。")
+            return
         code = self.code_edit.text().strip()
         try:
             easytier.normalise_room(code)
@@ -277,9 +283,11 @@ class MultiplayerPage(QWidget):
         peers = self._active_peers()
         self._session.stop()
         self._session = easytier.LinkSession(code=code, peer=",".join(peers))
+        self._starting = True
         try:
             self._session.start(self._bridge.event.emit)
         except easytier.EasyTierError as exc:
+            self._starting = False
             self._append_log(str(exc))
             self._warn("无法启动联机", str(exc))
             self._refresh_state()
@@ -329,31 +337,60 @@ class MultiplayerPage(QWidget):
 
     def _relaunch_admin(self) -> None:
         if easytier.relaunch_as_admin():
-            self.log_requested.emit("warn", "[联机] 正在以管理员身份重启启动器…")
-            window = self.window()
-            if window is not None:
-                window.close()
+            self.log_requested.emit("warn", "[联机] 已请求以管理员身份重启，正在退出当前实例…")
+            # The elevated instance takes over; exit only after it was spawned.
+            QTimer.singleShot(300, QApplication.quit)
         else:
             self._warn("提权被取消", "未能以管理员身份重启，联机功能将无法使用。")
 
     # ----------------------------------------------------------------- events
     def _on_event(self, event) -> None:
-        kind = getattr(event, "kind", "")
-        text = getattr(event, "text", "")
-        if kind == "log":
-            self.log_view.appendPlainText(text)
-        elif kind == "error":
-            self.log_view.appendPlainText("! " + text)
-            self.log_requested.emit("warn", "[联机] " + text)
-            self._warn("联机出现异常", text)
-        elif kind == "state":
-            self._refresh_state()
-            if getattr(event, "state", "") == easytier.STATE_CONNECTED:
-                self.log_requested.emit("success", "[联机] 已连接，可以进入游戏联机了")
-        elif kind == "exit":
-            self._refresh_state()
-            self.log_requested.emit("warn", "[联机] " + text)
-            self._warn("联机已断开", text)
+        """Never open a dialog here: EasyTier can emit dozens of lines per second.
+
+        A dialog per error line was the popup storm that also crashed the launcher
+        (nested event loops from a worker thread). Everything goes to the log box,
+        and the status chip turns yellow.
+        """
+        try:
+            kind = getattr(event, "kind", "")
+            text = getattr(event, "text", "")
+            if kind == "log":
+                self.log_view.appendPlainText(text)
+            elif kind in ("error", "exit"):
+                if text:
+                    self.log_view.appendPlainText(
+                        text if kind == "exit" else "! " + text
+                    )
+                self.log_requested.emit("warn", "[联机] " + (text or "连接异常"))
+                self._starting = False
+                self._refresh_state()
+                # Painted after the state refresh on purpose: the yellow line must win.
+                self._flag_warning(text or "连接异常，详情见下方日志")
+            elif kind == "rotating":
+                # Ordered failover: silent retry on the next node, status only.
+                if text:
+                    self.log_view.appendPlainText(text)
+                self.state_chip.setText("● 正在尝试备用节点…")
+                self.state_chip.setProperty("state", "running")
+                style = self.state_chip.style()
+                style.unpolish(self.state_chip)
+                style.polish(self.state_chip)
+            elif kind == "state":
+                state = getattr(event, "state", "")
+                if state == easytier.STATE_CONNECTED:
+                    self._starting = False
+                    self.log_requested.emit("success", "[联机] 已连接，可以进入游戏联机了")
+                self._refresh_state()
+        except Exception:  # noqa: BLE001 - a slot must never raise into Qt
+            pass
+
+    def _flag_warning(self, text: str) -> None:
+        """Yellow status line instead of a modal dialog."""
+        self.state_chip.setText("● " + (text[:60] or "连接异常"))
+        self.state_chip.setProperty("state", "warn")
+        style = self.state_chip.style()
+        style.unpolish(self.state_chip)
+        style.polish(self.state_chip)
 
     def _warn(self, title: str, message: str) -> None:
         box = QMessageBox(self)

@@ -207,6 +207,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.instance_page, "实例")
         self.tabs.addTab(self.install_page, "下载 / 安装")
         self.tabs.addTab(self.toolbox_page, "百宝箱")
+        self.tabs.addTab(self.multiplayer_page, "联机")
         self.tabs.addTab(self.log_page, "日志")
         self.tabs.addTab(self.settings_page, "设置")
         self.tabs.setCurrentIndex(0)
@@ -397,13 +398,7 @@ class MainWindow(QMainWindow):
         self.settings_page.settings_saved.connect(self._on_settings_saved)
         self.settings_page.appearance_changed.connect(self._on_appearance_changed)
         self.settings_page.animation_speed_changed.connect(self._on_animation_speed_changed)
-        self.settings_page.debug_action.connect(self._on_debug_action)
         self.settings_page.skin_requested.connect(self.open_skin_page)
-        multiplayer_requested = getattr(
-            self.settings_page, "multiplayer_requested", None
-        )
-        if multiplayer_requested is not None:
-            multiplayer_requested.connect(self.open_multiplayer_page)
         self.settings_page.kernel_recheck.connect(lambda: self._refresh_kernel(log=True))
         self.settings_page.check_update_requested.connect(lambda: self.check_updates())
         self.install_page.log_requested.connect(self.log_page.log)
@@ -429,6 +424,7 @@ class MainWindow(QMainWindow):
         )
         self.instance_page.log_requested.connect(self.log_page.log)
         self.instance_page.instance_changed.connect(self._on_instance_changed)
+        self.start_page.skin_requested.connect(self.open_skin_page)
         self.start_page.launch_requested.connect(self.start_launch)
         self.start_page.open_folder_requested.connect(self._open_game_folder)
         self.start_page.open_logs_requested.connect(
@@ -465,21 +461,6 @@ class MainWindow(QMainWindow):
         page.log_requested.connect(self.log_page.log)
         self.push_subpage(page)
 
-    def open_multiplayer_page(self) -> None:
-        page = SubPage(
-            "联机（EasyTier）",
-            "通过 EasyTier 组建临时虚拟局域网：把房间号发给朋友，双方加入同一房间即可联机。",
-        )
-        page.back_requested.connect(self._detach_multiplayer_page)
-        page.add_widget(self.multiplayer_page, 1)
-        self.multiplayer_page.show()
-        self.push_subpage(page)
-
-    def _detach_multiplayer_page(self) -> None:
-        # 页面栈返回后会销毁临时容器，把唯一的 MultiplayerPage 实例还给主窗口，
-        # 否则后续 set_game_dir / current_version 接线会拿到已删除的 C++ 对象。
-        if self.multiplayer_page.parent() is not self:
-            self.multiplayer_page.setParent(self)
 
     def open_mod_detail(self, mod) -> None:
         page = ModDetailPage()
@@ -617,6 +598,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, "loading_overlay"):
             self.loading_overlay.stop()
         self.footer.setText("扫描失败")
+        self.empty_hint.setText(f"版本扫描失败：{message}")
         self.empty_hint.show()
         self.log_page.log("error", f"版本扫描失败：{message}")
 
@@ -1700,54 +1682,6 @@ class MainWindow(QMainWindow):
         if label is not None:
             label.setText(text)
 
-    def _on_debug_action(self, action: str, scenario: str) -> None:
-        if action == "all":
-            scenarios = [
-                "version_scan", "config", "java", "download", "mod",
-                "skin", "update", "terracotta_create", "terracotta_join",
-            ]
-
-            def step(index: int) -> None:
-                if not self.isVisible():
-                    return
-                if index >= len(scenarios):
-                    self.log_page.log("success", "[调试] 全部模拟报错与恢复流程已完成")
-                    self._debug_status("全部模拟报错与恢复流程已完成 ✓")
-                    return
-                self._simulate_debug(scenarios[index])
-                QTimer.singleShot(420, lambda: step(index + 1))
-
-            self.log_page.log("warn", "[调试] 开始依次模拟全部预设异常场景…")
-            self._debug_status("正在模拟全部异常场景…")
-            step(0)
-            return
-        if action == "single":
-            self._simulate_debug(scenario)
-            self._debug_status(f"已模拟：{scenario}（恢复逻辑已执行）")
-            return
-        if action == "reset":
-            self.log_page.log("info", "[调试] 调试状态已重置，模拟标记已清理")
-            self._debug_status("调试状态已重置")
-            return
-        if action == "export":
-            self._export_log_records()
-            return
-        if action == "preview":
-            self._debug_status("正在打开加载动画预览…")
-            self.push_subpage(AnimationPreviewPage(self.config))
-            return
-        if action == "cache_expiry":
-            if self.account is None:
-                self.log_page.log("warn", "[调试] 当前没有登录账号，无法模拟缓存过期")
-                self._debug_status("模拟失败：当前没有登录账号")
-                return
-            self.account.cached_at = 0.0
-            self.log_page.log(
-                "warn",
-                f"[调试] 已模拟 {self.account.name} 的 30 天凭证缓存过期；仅本次进程生效",
-            )
-            return
-
     def _export_log_records(self) -> None:
         """Save every launcher log record to a user-chosen file."""
         view = self.log_page.log_view
@@ -1778,24 +1712,6 @@ class MainWindow(QMainWindow):
         except OSError as exc:
             self.log_page.log("error", f"[调试] 导出日志失败：{exc}")
             self._debug_status(f"导出失败：{exc}")
-
-    def _simulate_debug(self, scenario: str) -> None:
-        messages = {
-            "version_scan": ("模拟错误：扫描版本目录时抛出 OSError", "已重置扫描状态，下次刷新会自动重建索引"),
-            "config": ("模拟错误：配置文件 JSON 损坏", "已从内存备份读取配置，损坏文件保留为 .corrupt"),
-            "java": ("模拟错误：未找到可用的 Java 运行时", "已重新触发 Java 扫描并保留手动路径"),
-            "download": ("模拟错误：下载文件 SHA1 校验失败", "已删除 .part 临时文件，可重新下载"),
-            "mod": ("模拟错误：Mod 前置依赖缺失", "已记录缺失清单，启动前会再次预检测"),
-            "skin": ("模拟错误：皮肤 PNG 尺寸不受支持", "已回退到默认 Steve 预览，未修改原文件"),
-            "update": ("模拟错误：GitHub Release 接口超时", "已保留当前版本，稍后可手动重试"),
-            "terracotta_create": ("模拟错误：联机房间创建失败（端口被占用）", "已释放本地房间状态并提示更换端口"),
-            "terracotta_join": ("模拟错误：联机房间加入失败（密码错误）", "已清除错误房间会话，可重新输入房间号"),
-        }
-        error, recovery = messages.get(scenario, ("模拟错误", "已执行恢复"))
-        self.log_page.log("error", f"[调试] {error}")
-        self.log_page.log("info", f"[调试恢复] {recovery}")
-        if scenario == "java":
-            QTimer.singleShot(0, lambda: self.settings_page.scan_java(silent=True))
 
     def _on_animation_speed_changed(self, speed: float) -> None:
         self.config.animation_speed = anim.set_speed(speed)

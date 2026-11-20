@@ -21,6 +21,7 @@ class StartPage(QWidget):
     launch_requested = Signal()
     open_folder_requested = Signal()
     open_logs_requested = Signal()
+    skin_requested = Signal()
     log_requested = Signal(str, str)
 
     def __init__(self, parent=None) -> None:
@@ -87,6 +88,10 @@ class StartPage(QWidget):
         self.logs_button.setObjectName("Ghost")
         self.logs_button.clicked.connect(self.open_logs_requested.emit)
         quick.addWidget(self.logs_button)
+        self.skin_button = QPushButton("皮肤预览")
+        self.skin_button.setObjectName("Ghost")
+        self.skin_button.clicked.connect(self.skin_requested.emit)
+        quick.addWidget(self.skin_button)
         quick.addStretch(1)
         layout.addLayout(quick)
         layout.addStretch(1)

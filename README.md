@@ -11,7 +11,7 @@ CoreNextLauncher 的全部源代码由 DeepSeek 大模型编写。
 > **不提供、不分发、不托管任何 Minecraft 游戏本体、客户端 JAR、资源文件或破解内容。**
 > 使用前请阅读 [免责声明](DISCLAIMER.md)。
 
-`版本 1.9.9` · `Windows 10/11` · `MIT License`
+`版本 1.9.9-fix` · `Windows 10/11` · `MIT License`
 
 第三方组件许可见 THIRD_PARTY_NOTICES.md 与 licenses/ 目录。
 

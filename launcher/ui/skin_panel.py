@@ -152,7 +152,8 @@ class SkinPreview(QWidget):
         """Fit the doll with one scale factor for both axes (aspect locked)."""
         available_w = max(1, self.width() - 2 * PREVIEW_PADDING)
         available_h = max(1, self.height() - 2 * PREVIEW_PADDING)
-        scale = min(available_w / self._doll.width(), available_h / self._doll.height())
+        # 像素画必须整数倍放大：分数缩放会让 1px 边框粗细不均，看起来像马赛克。
+        scale = max(1, int(min(available_w / self._doll.width(), available_h / self._doll.height())))
         self._draw_scale = scale
         return QSize(
             max(1, int(self._doll.width() * scale)),

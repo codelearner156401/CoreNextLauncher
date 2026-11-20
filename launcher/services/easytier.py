@@ -61,10 +61,25 @@ USER_AGENT = "CoreNextLauncher-EasyTier/1"
 # only rendezvous points, so several are tried in order and any one of them being
 # reachable is enough. The list is overridable per install (config mp_peer_nodes).
 DEFAULT_PEERS = [
-    "tcp://public.easytier.cn:11010",
-    "tcp://public.easytier.top:11010",
     "tcp://161.33.207.13:51010",
+    "udp://161.33.207.13:51010",
+    "tcp://225284.xyz:11010",
+    "tcp://easytier.hyc.icu:11010",
+    "tcp://8.138.6.53:11010",
+    "tcp://119.23.65.180:11010",
+    "tcp://gz.minebg.top:11010",
+    "tcp://38.147.105.178:11010",
+    "wss://kaiyuan-relay.workers.dev",
+    "ws://161.33.207.13:51011",
+    "wss://161.33.207.13:51012",
+    "quic://161.33.207.13:51012",
+    "faketcp://161.33.207.13:51013",
+    "tcp://public.easytier.top:11010",
 ]
+
+# How long one node may stay unconnected before the next one is tried. DNS
+# failures and timeouts are silent: the rotation log line is the only feedback.
+ROTATE_TIMEOUT = 12.0
 
 # Legacy single-node alias kept for callers written against the 1-node API.
 DEFAULT_PEER = DEFAULT_PEERS[0]
@@ -389,14 +404,20 @@ def is_admin() -> bool:
 
 
 def relaunch_as_admin() -> bool:
-    """Re-start this launcher elevated; returns False when the user declines."""
+    """Re-start this launcher elevated; returns False when the user declines.
+
+    ShellExecuteW receives the *arguments only*: when frozen, argv[0] is already
+    the exe path, so passing it again handed the new instance a bogus positional
+    argument and it exited immediately -- which looked like "restart = suicide".
+    """
     if os.name != "nt":
         return False
     executable = sys.executable
-    parameters = " ".join(subprocess.list2cmdline([arg]) for arg in sys.argv)
+    args = list(sys.argv[1:]) if getattr(sys, "frozen", False) else list(sys.argv)
+    parameters = subprocess.list2cmdline(args)
     try:
         result = ctypes.windll.shell32.ShellExecuteW(
-            None, "runas", executable, parameters, str(Path.cwd()), 1
+            None, "runas", executable, parameters, None, 1
         )
         return int(result) > 32
     except Exception:  # noqa: BLE001
@@ -422,6 +443,11 @@ class LinkSession:
     state: str = STATE_STOPPED
     lines: list[str] = field(default_factory=list)
     process: subprocess.Popen | None = None
+    # Ordered failover: one node is attempted at a time, then the next.
+    nodes: list[str] = field(default_factory=list)
+    _node_index: int = 0
+    _watchdog: threading.Timer | None = None
+    _last_on_event: Callable[[LinkEvent], None] | None = None
     _reader: threading.Thread | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -437,9 +463,13 @@ class LinkSession:
                 "EasyTier 需要管理员权限创建虚拟网卡。请以管理员身份重新启动启动器，"
                 "或在联机页点「以管理员身份重启」。"
             )
+        self._last_on_event = on_event
+        if not self.nodes:
+            self.nodes = parse_peers(self.peer) or list(DEFAULT_PEERS)
+            self._node_index = 0
         argv = [
             str(core),
-            *build_arguments(self.code, self.peer, self.ipv4, dhcp=self.dhcp),
+            *build_arguments(self.code, self._current_node(), self.ipv4, dhcp=self.dhcp),
         ]
         flags = 0
         startupinfo = None
@@ -470,26 +500,85 @@ class LinkSession:
             target=self._pump, args=(on_event,), name="easytier-log", daemon=True
         )
         self._reader.start()
+        self._arm_watchdog()
+
+    def _current_node(self) -> str:
+        if not self.nodes:
+            return ""
+        index = max(0, min(self._node_index, len(self.nodes) - 1))
+        return self.nodes[index]
+
+    def _arm_watchdog(self) -> None:
+        self._cancel_watchdog()
+        timer = threading.Timer(ROTATE_TIMEOUT, self._rotate)
+        timer.daemon = True
+        self._watchdog = timer
+        timer.start()
+
+    def _cancel_watchdog(self) -> None:
+        with self._lock:
+            timer, self._watchdog = self._watchdog, None
+        if timer is not None:
+            try:
+                timer.cancel()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _rotate(self) -> None:
+        """Try the next node after a silent timeout; never raises, never pops up."""
+        try:
+            if self.state == STATE_CONNECTED or not self.is_running():
+                return
+            if self._node_index + 1 >= len(self.nodes):
+                self._emit(
+                    self._last_on_event,
+                    LinkEvent(
+                        "exit",
+                        text="已依次尝试全部 " + str(len(self.nodes)) + " 个节点，仍未连上。",
+                        state=STATE_ERROR,
+                    ),
+                )
+                self._set_state(STATE_ERROR)
+                self.stop()
+                return
+            self._node_index += 1
+            node = self._current_node()
+            self._emit(
+                self._last_on_event,
+                LinkEvent(
+                    "rotating",
+                    text="正在尝试备用节点 " + str(self._node_index + 1) + "/"
+                    + str(len(self.nodes)) + "：" + node,
+                ),
+            )
+            self.stop()
+            self.start(self._last_on_event)
+        except Exception:  # noqa: BLE001 - a watchdog must never kill the app
+            pass
 
     def _pump(self, on_event: Callable[[LinkEvent], None] | None) -> None:
         process = self.process
         if process is None or process.stdout is None:
             return
         try:
-            for raw in process.stdout:
-                line = raw.rstrip()
-                if not line:
-                    continue
-                with self._lock:
-                    self.lines.append(line)
-                    del self.lines[:-400]
-                kind = classify_line(line)
-                self._emit(on_event, LinkEvent("log", text=line))
-                if kind == "connected" and self.state != STATE_CONNECTED:
-                    self._set_state(STATE_CONNECTED)
-                    self._emit(on_event, LinkEvent("state", state=STATE_CONNECTED))
-                elif kind == "error":
-                    self._emit(on_event, LinkEvent("error", text=line))
+            try:
+                for raw in process.stdout:
+                    line = raw.rstrip()
+                    if not line:
+                        continue
+                    with self._lock:
+                        self.lines.append(line)
+                        del self.lines[:-400]
+                    kind = classify_line(line)
+                    self._emit(on_event, LinkEvent("log", text=line))
+                    if kind == "connected" and self.state != STATE_CONNECTED:
+                        self._cancel_watchdog()
+                        self._set_state(STATE_CONNECTED)
+                        self._emit(on_event, LinkEvent("state", state=STATE_CONNECTED))
+                    elif kind == "error":
+                        self._emit(on_event, LinkEvent("error", text=line))
+            except Exception as exc:  # noqa: BLE001 - a broken pipe must not kill us
+                self._emit(on_event, LinkEvent("log", text="[读取内核输出异常] " + repr(exc)))
         finally:
             code = process.wait()
             if self.state != STATE_STOPPED:
@@ -506,6 +595,7 @@ class LinkSession:
                 )
 
     def stop(self) -> None:
+        self._cancel_watchdog()
         process = self.process
         self.process = None
         self._set_state(STATE_STOPPED)

@@ -273,8 +273,14 @@ def deploy_kernel() -> Path:
     except OSError as exc:
         _record_error(f"无法创建内核目录 {target.parent}：{exc}")
         return target
-    source = app_root() / "build" / "mc_core.exe"
-    if not source.is_file():
+    candidates = [app_root() / "build" / "mc_core.exe"]
+    # PyInstaller onefile: the bundled kernel lives inside the unpacked temp dir,
+    # not next to the exe, so scanning/installing would silently find no kernel.
+    bundled = getattr(sys, "_MEIPASS", "")
+    if bundled:
+        candidates.append(Path(bundled) / "build" / "mc_core.exe")
+    source = next((item for item in candidates if item.is_file()), None)
+    if source is None:
         return target
     try:
         source_stat = source.stat()

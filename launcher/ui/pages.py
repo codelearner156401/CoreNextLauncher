@@ -119,6 +119,17 @@ def _int_or_zero(value: object) -> int:
         return 0
 
 
+def _flat_panel() -> tuple[QWidget, QVBoxLayout]:
+    """Border-less container: no GlassFrame, no nested "little window" look."""
+    panel = QWidget()
+    panel.setObjectName("FlatPanel")
+    panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+    layout = QVBoxLayout(panel)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(8)
+    return panel, layout
+
+
 def _card(title: str | None = None, subtitle: str | None = None) -> tuple[HoverCard, QVBoxLayout]:
     frame = HoverCard()
     frame.setObjectName("Card")
@@ -250,7 +261,6 @@ class SettingsPage(QWidget):
     developer_state_changed = Signal()
     appearance_changed = Signal()
     animation_speed_changed = Signal(float)
-    debug_action = Signal(str, str)
     skin_requested = Signal()
     multiplayer_requested = Signal()
     check_update_requested = Signal()
@@ -1583,66 +1593,6 @@ class SettingsPage(QWidget):
         cached_hint.setWordWrap(True)
         panel.addWidget(cached_hint)
 
-        debug_title = QLabel("调试面板 · 仅开发调试用途，非普通用户功能")
-        debug_title.setObjectName("SectionTitle")
-        panel.addWidget(debug_title)
-        debug_row = QHBoxLayout()
-        debug_row.setSpacing(8)
-        self.debug_all_button = QPushButton("一键模拟全部报错")
-        self.debug_all_button.setObjectName("DangerGhost")
-        self.debug_all_button.clicked.connect(lambda: self.debug_action.emit("all", ""))
-        debug_row.addWidget(self.debug_all_button)
-        self.debug_scenario = QComboBox()
-        for key, label in (
-            ("version_scan", "版本扫描失败"),
-            ("config", "配置损坏"),
-            ("java", "Java 缺失"),
-            ("download", "下载校验失败"),
-            ("mod", "Mod 前置缺失"),
-            ("skin", "皮肤文件损坏"),
-            ("update", "在线更新失败"),
-            ("terracotta_create", "联机房间创建失败"),
-            ("terracotta_join", "联机加入失败"),
-        ):
-            self.debug_scenario.addItem(label, key)
-        debug_row.addWidget(self.debug_scenario)
-        self.debug_single_button = QPushButton("单项模拟")
-        self.debug_single_button.setObjectName("Ghost")
-        self.debug_single_button.clicked.connect(
-            lambda: self.debug_action.emit("single", str(self.debug_scenario.currentData() or ""))
-        )
-        debug_row.addWidget(self.debug_single_button)
-        panel.addLayout(debug_row)
-        debug_row2 = QHBoxLayout()
-        debug_row2.setSpacing(8)
-        for text, action in (
-            ("重置调试状态", "reset"),
-            ("导出调试日志", "export"),
-            ("动画预览", "preview"),
-            ("模拟缓存过期", "cache_expiry"),
-        ):
-            button = QPushButton(text)
-            button.setObjectName("Ghost")
-            button.clicked.connect(lambda _checked=False, a=action: self.debug_action.emit(a, ""))
-            debug_row2.addWidget(button)
-        debug_row2.addStretch(1)
-        panel.addLayout(debug_row2)
-        self.dev_skin_button = QPushButton("皮肤管理（开发调试）")
-        self.dev_skin_button.setObjectName("Ghost")
-        self.dev_skin_button.clicked.connect(self.skin_requested.emit)
-        panel.addWidget(self.dev_skin_button)
-        self.dev_multiplayer_button = QPushButton("联机（EasyTier）")
-        self.dev_multiplayer_button.setObjectName("Ghost")
-        self.dev_multiplayer_button.clicked.connect(
-            self.multiplayer_requested.emit
-        )
-        panel.addWidget(self.dev_multiplayer_button)
-
-        self.debug_status = QLabel("等待模拟…（仅开发调试用途）")
-        self.debug_status.setObjectName("Hint")
-        self.debug_status.setWordWrap(True)
-        panel.addWidget(self.debug_status)
-
         self.offline_check = QCheckBox("启用离线模式（不进行正版登录）")
         self.offline_check.setChecked(False)
         self.offline_check.toggled.connect(self._on_offline_toggled)
@@ -2437,8 +2387,8 @@ class InstallPage(QWidget):
 
     def _build(self) -> None:
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(2, 8, 14, 10)
-        outer.setSpacing(10)
+        outer.setContentsMargins(2, 4, 14, 8)
+        outer.setSpacing(4)
 
         header = QVBoxLayout()
         header.setSpacing(3)
@@ -2453,7 +2403,7 @@ class InstallPage(QWidget):
 
         # No in-card heading: the tab bar already names this section, and the
         # duplicate title stole a whole row of vertical space.
-        catalog_card, catalog_layout = _card()
+        catalog_card, catalog_layout = _flat_panel()
         filter_row = QHBoxLayout()
         filter_row.setSpacing(8)
         self.catalog_filter = QComboBox()
@@ -2503,7 +2453,9 @@ class InstallPage(QWidget):
         self.catalog_list.setObjectName("CatalogList")
         # The list scrolls its own contents; keep the minimum small so column 1
         # never forces the window-level layout to grow.
-        self.catalog_list.setMinimumHeight(260)
+        # A hard minimum pinned the list at ~4 rows and left a blank strip below;
+        # the Expanding policy plus the layout stretch lets it fill the tab.
+        self.catalog_list.setMinimumHeight(120)
         self.catalog_list.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
@@ -2686,7 +2638,9 @@ class InstallPage(QWidget):
 
         # Exactly one scroll area per tab and no card wrapped twice: the tab card
         # scrolls on its own, and no two scroll areas are ever nested.
-        self.catalog_scroll = _tab_scroll(catalog_card, "CatalogScroll", 260)
+        # The catalog tab is flat: the QListView scrolls itself, so an outer
+        # QScrollArea only added another frame around an already scrolling list.
+        self.catalog_page = catalog_card
         self.install_scroll = _tab_scroll(install_card, "InstallScroll", 260)
         self.tools_scroll = _tab_scroll(tools_card, "InstallContentScroll", 260)
 
@@ -2701,8 +2655,11 @@ class InstallPage(QWidget):
         tab_bar.setExpanding(False)
         tab_bar.setUsesScrollButtons(False)
         tab_bar.setDrawBase(False)
+        # The global QSS pulls the pane up by 1px, which made the pills visibly
+        # overlap the content area; push it back down for this tab widget only.
+        self.tabs.setStyleSheet("QTabWidget::pane { top: 6px; }")
         for page, label in (
-            (self.catalog_scroll, "浏览官方版本"),
+            (self.catalog_page, "浏览官方版本"),
             (self.install_scroll, "官方源安装"),
             (self.tools_scroll, "版本辅助工具"),
         ):
@@ -2878,34 +2835,57 @@ class InstallPage(QWidget):
         ):
             QTimer.singleShot(50, self.load_catalog)
 
+    def _finish_catalog_load(self) -> None:
+        """Terminal overlay cleanup: runs on success, failure and cancellation.
+
+        The fade is force-ended instead of animated, so no translucent sheet can
+        survive the request and float above the list (the "ghost" trails).
+        """
+        self._catalog_loading = False
+        loading = getattr(self, "loading", None)
+        if loading is not None:
+            try:
+                loading.hide_now()
+            except AttributeError:
+                loading.stop()
+        if hasattr(self, "catalog_refresh"):
+            self.catalog_refresh.setEnabled(True)
+
     def load_catalog(self) -> None:
+        # Debounce: a second click while the request is in flight used to start a
+        # parallel fetch and stack two overlays on top of each other.
         if getattr(self, "_catalog_loading", False):
             return
         self._catalog_loading = True
         self.catalog_refresh.setEnabled(False)
         self.loading.show_loading("正在加载官方版本 JSON…")
         self.catalog_status.setText("正在获取 Mojang 官方版本清单…")
-        start_task(
-            self,
-            lambda progress, cancel: catalog.fetch_versions(),
-            on_done=self._on_catalog_loaded,
-            on_failed=self._on_catalog_failed,
-        )
+        try:
+            start_task(
+                self,
+                lambda progress, cancel: catalog.fetch_versions(),
+                on_done=self._on_catalog_loaded,
+                on_failed=self._on_catalog_failed,
+            )
+        except Exception as exc:  # noqa: BLE001 - the overlay must never be left up
+            self._finish_catalog_load()
+            self.catalog_status.setText(f"获取版本清单失败：{exc}")
+            self.log_requested.emit("warn", f"获取 Mojang 版本清单失败：{exc}")
 
     def _on_catalog_loaded(self, entries) -> None:
-        self._catalog_loading = False
-        self.catalog_refresh.setEnabled(True)
-        self.loading.stop()
-        self._catalog_entries = list(entries or [])
-        self._fill_catalog()
-        self.catalog_status.setText(f"已加载 {len(self._catalog_entries)} 个官方版本")
+        try:
+            self._catalog_entries = list(entries or [])
+            self._fill_catalog()
+            self.catalog_status.setText(f"已加载 {len(self._catalog_entries)} 个官方版本")
+        finally:
+            self._finish_catalog_load()
 
     def _on_catalog_failed(self, message: str) -> None:
-        self._catalog_loading = False
-        self.catalog_refresh.setEnabled(True)
-        self.loading.stop()
-        self.catalog_status.setText(f"获取版本清单失败：{message}")
-        self.log_requested.emit("warn", f"获取 Mojang 版本清单失败：{message}")
+        try:
+            self.catalog_status.setText(f"获取版本清单失败：{message}")
+            self.log_requested.emit("warn", f"获取 Mojang 版本清单失败：{message}")
+        finally:
+            self._finish_catalog_load()
 
     def _fill_catalog(self) -> None:
         entries = getattr(self, "_catalog_entries", [])
