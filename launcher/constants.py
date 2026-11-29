@@ -7,7 +7,11 @@ own Azure application registration in launcher_config.json
 """
 
 APP_NAME = "CoreNextLauncher"
-APP_VERSION = "1.9.9-fix"
+# Single source of truth for the version shown in the UI, the log export and
+# the update check.  Keep the numeric part first: updater.parse_version reads
+# only "2.0.0" and ignores the "-Beta" label.
+APP_VERSION = "2.0.0-Beta"
+APP_VERSION_LABEL = f"v{APP_VERSION}"
 
 DEFAULT_MS_CLIENT_ID = "c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb"
 

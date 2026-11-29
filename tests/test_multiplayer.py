@@ -1,4 +1,4 @@
-"""Assertions for the EasyTier multiplayer integration (v1.9.9).
+"""Assertions for the EasyTier multiplayer integration (v2.0.0-Beta).
 
 Run with:  python -B tests/test_multiplayer.py
 
