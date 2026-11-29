@@ -387,7 +387,7 @@ def test_crash(game: Path) -> None:
 
 def test_mods(game: Path) -> None:
     print("mod management")
-    loaded, folder = mods.load_mods(game)
+    loaded, _folder = mods.load_mods(game)
     check("mods loaded", len(loaded) == 2, str(len(loaded)))
     check("disabled detected", any(not item.enabled for item in loaded))
     sodium = next(item for item in loaded if item.mod_id == "sodium")

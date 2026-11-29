@@ -23,9 +23,8 @@ def _catalog_matches(entry, mode: str, query: str) -> bool:
             return False
     elif mode != "all" and entry.type != mode:
         return False
-    if query and query not in entry.id.lower():
-        return False
-    return True
+    # A blank query matches everything; otherwise the id must contain the text.
+    return not (query and query not in entry.id.lower())
 
 
 class VersionListModel(QAbstractListModel):

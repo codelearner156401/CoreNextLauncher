@@ -207,7 +207,6 @@ def _quote(path: Path) -> str:
 def build_update_command(new_exe: Path, target_exe: Path, pid: int | None = None) -> tuple[Path, str]:
     """Write the helper script and return its path plus the script text."""
     process_id = int(pid if pid is not None else os.getpid())
-    exe_name = target_exe.name or "CoreNextLauncher.exe"
     script = f"""@echo off
 setlocal
 chcp 65001 >nul

@@ -62,7 +62,7 @@ class ModpackInfo:
 
     @property
     def loader_label(self) -> str:
-        for key, (value, label) in LOADER_KEYS.items():
+        for value, label in LOADER_KEYS.values():
             if value == self.loader:
                 return label
         return self.loader or "原版"

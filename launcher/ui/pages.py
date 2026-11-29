@@ -9,6 +9,23 @@ LogPage`` import working.
 
 from __future__ import annotations
 
+from ..services.version_verify import (
+    ASSET_RESOURCE_BASE,
+    FABRIC_MAVEN,
+    FULL_HASH_LIMIT,
+    INHERIT_MAX_DEPTH,
+    _asset_targets,
+    _file_ok,
+    _int_or_zero,
+    _library_files,
+    _merge_chain,
+    _os_key,
+    _read_version_json,
+    _repair_local_files,
+    _repair_targets,
+    _sha1_skipped,
+    _version_chain,
+)
 from ._common import (  # noqa: F401
     _card,
     _field,
@@ -30,23 +47,6 @@ from .version_list_model import (
     VersionListModel,
     _catalog_label,
     _catalog_matches,
-)
-from ..services.version_verify import (
-    ASSET_RESOURCE_BASE,
-    FABRIC_MAVEN,
-    FULL_HASH_LIMIT,
-    INHERIT_MAX_DEPTH,
-    _asset_targets,
-    _file_ok,
-    _int_or_zero,
-    _library_files,
-    _merge_chain,
-    _os_key,
-    _read_version_json,
-    _repair_local_files,
-    _repair_targets,
-    _sha1_skipped,
-    _version_chain,
 )
 
 __all__ = [

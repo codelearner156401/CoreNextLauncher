@@ -27,6 +27,24 @@ lint.ignore = [
     "RUF002", # ambiguous unicode in docstrings
     "RUF003", # ambiguous unicode in comments
     "RUF100", # unused-noqa is left alone: old noqa markers are harmless
+
+    # --- deliberately not auto-fixed -----------------------------------------
+    # These are behaviour-preserving style rewrites rather than defects, and
+    # they touch the launch / install / multiplayer hot paths.  They are
+    # silenced explicitly so `ruff check .` reports a clean tree instead of
+    # drifting between "error" and "not fixed yet".
+    "SIM105", # try/except/pass -> contextlib.suppress (27 sites)
+    "SIM102", # nested if collapse
+    "SIM113", # for+index -> enumerate
+    "PERF401", # append-loop -> extend(comprehension)
+    "PERF402", # list copy -> list()
+    "RUF046", # int() around a value that is already int
+    "FURB171", # `x in (a,)` single-item membership
+    "FURB192", # sorted()[0] -> min()
+    "PIE810", # chained endswith
+    "RUF005", # list concatenation
+    "B008", # QModelIndex() default arg: required by the Qt model API
+    "E402", # late imports: several modules must import after sys.path setup
 ]
 
 [lint.per-file-ignores]

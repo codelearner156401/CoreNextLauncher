@@ -7,7 +7,6 @@ third-party protocol library.
 
 from __future__ import annotations
 
-import base64
 import json
 import socket
 import struct
@@ -16,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..paths import cache_dir, data_dir
+from ..paths import data_dir
 
 
 class PingError(RuntimeError):

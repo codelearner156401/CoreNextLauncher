@@ -117,7 +117,7 @@ class OptimizePromptDialog(QDialog):
         """Slugs the user left ticked, in display order."""
         return [
             candidate.recommendation.slug
-            for candidate, box in zip(self._candidates, self.checkboxes)
+            for candidate, box in zip(self._candidates, self.checkboxes, strict=True)
             if box.isChecked() and box.isEnabled()
         ]
 
