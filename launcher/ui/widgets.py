@@ -204,9 +204,13 @@ class AnimatedLaunchButton(QPushButton):
     """Launch button with a springy scale and an animated glow.
 
     The button content is drawn through a transformed ``QStylePainter`` so the
-    whole QSS surface (gradient, radius, text) scales together instead of only
+    whole QSS surface (fill, radius, text) scales together instead of only
     changing its geometry.  ``OutBack`` easing gives the release its Q-bouncy
     rebound; the drop shadow fades in as the button lifts towards the pointer.
+
+    The HTML style is flat by contract, so it gets no drop shadow at all: the
+    effect is detached rather than merely made transparent, otherwise Qt would
+    still rasterise a blur layer behind the button.
     """
 
     _IDLE_BLUR = 10
@@ -225,7 +229,9 @@ class AnimatedLaunchButton(QPushButton):
         self._shadow.setBlurRadius(self._IDLE_BLUR)
         self._shadow.setOffset(0, 5)
         self._shadow.setColor(QColor(79, 140, 255, 70))
-        self.setGraphicsEffect(self._shadow)
+        self._flat = theme.current_style() == "html"
+        if not self._flat:
+            self.setGraphicsEffect(self._shadow)
 
         self._scale_anim = QPropertyAnimation(self, b"scale", self)
         self._scale_anim.setEasingCurve(QEasingCurve.Type.OutBack)
@@ -240,6 +246,21 @@ class AnimatedLaunchButton(QPushButton):
 
         self.pressed.connect(self._on_pressed)
         self.released.connect(self._on_released)
+
+    def sync_flat_style(self) -> None:
+        """Re-apply the flat/no-shadow choice after the UI style changes."""
+        flat = theme.current_style() == "html"
+        if flat == self._flat:
+            return
+        self._flat = flat
+        if flat:
+            self._blur_anim.stop()
+            self._color_anim.stop()
+            self.setGraphicsEffect(None)
+        else:
+            self.setGraphicsEffect(self._shadow)
+            self._update_glow(immediate=True)
+        self.update()
 
     # ------------------------------------------------------------- property
     def get_scale(self) -> float:
@@ -280,6 +301,10 @@ class AnimatedLaunchButton(QPushButton):
         self._color_anim.start()
 
     def _update_glow(self, immediate: bool = False) -> None:
+        if self._flat:
+            # The HTML style must stay free of soft shadows; skip the whole
+            # animation path instead of animating an invisible effect.
+            return
         if not self.isEnabled():
             blur, alpha = 0, 0
         elif self._pressed:

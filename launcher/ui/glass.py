@@ -247,6 +247,14 @@ class BackgroundWidget(QWidget):
 
     def _compose_base(self, size: QSize) -> QImage:
         image = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
+        flat_style = theme.current_style() == "html"
+        # The HTML style is a flat design: one opaque colour, no artwork, no
+        # gradient blobs, grain, scrim or vignette.  A custom background image
+        # would reintroduce exactly the softness this style avoids, so it is
+        # ignored here and only honoured by the glass styles.
+        if flat_style:
+            image.fill(QColor(theme.colors(self._theme)["bg"]))
+            return image
         # With system acrylic enabled and no custom artwork, the window itself
         # must stay translucent so the desktop can show through.
         transparent = bool(self._system_blur and self._image.isNull())
@@ -488,6 +496,12 @@ class GlassFrame(QFrame):
 
     def _paint_surface(self, hover: float = 0.0) -> None:
         colours = theme.colors()
+        style = theme.current_style()
+
+        if style == "html":
+            self._paint_flat(hover)
+            return
+
         provider = self._backdrop or find_backdrop(self)
         if provider is not None and provider is not self._backdrop:
             self._bind_backdrop()
@@ -504,8 +518,7 @@ class GlassFrame(QFrame):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         painter.setPen(Qt.PenStyle.NoPen)
 
-        style = theme.current_style()
-        glass = style != "html" and provider is not None and provider.glass_enabled
+        glass = provider is not None and provider.glass_enabled
         painted_backdrop = False
         if glass:
             painter.save()
@@ -552,6 +565,31 @@ class GlassFrame(QFrame):
             accent.setAlpha(int(150 * max(0.0, min(1.0, hover))))
             painter.setPen(QPen(accent, 1.3))
             painter.drawPath(path)
+        painter.end()
+
+    def _paint_flat(self, hover: float = 0.0) -> None:
+        """Paint the HTML style: a solid card block with a 2px square corner.
+
+        No blur, no gradient, no translucent border and no soft glow: the hover
+        state is expressed by switching the border to the accent colour at full
+        opacity.
+        """
+        colours = theme.colors()
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        if rect.width() <= 1 or rect.height() <= 1:
+            return
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.fillRect(rect, QColor(colours["card"]))
+
+        hovered = hover > 0.001
+        border = QColor(colours["accent2"] if hovered else colours["border"])
+        border.setAlpha(255)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(border, 1.0))
+        painter.drawRect(rect)
         painter.end()
 
 

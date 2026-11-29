@@ -1665,6 +1665,10 @@ class MainWindow(QMainWindow):
         )
         for frame in self.findChildren(GlassFrame):
             frame.update()
+        launch_button = getattr(self, "launch_button", None)
+        sync_flat = getattr(launch_button, "sync_flat_style", None)
+        if callable(sync_flat):
+            sync_flat()
         self.tabs.tab_bar.update()
         self.tabs.stack.update()
         self.version_list.viewport().update()

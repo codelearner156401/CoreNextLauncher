@@ -19,6 +19,8 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
+from .ui import flat
+
 THEME_ORDER = ("dark", "light")
 THEME_LABELS = {"dark": "暗黑", "light": "明亮"}
 STYLE_ORDER = ("liquid", "frosted", "html")
@@ -180,7 +182,18 @@ def log_colors(theme: str | None = None) -> dict[str, str]:
     }
 
 
-def stylesheet(theme: str, primary: str | None = None, accent: str | None = None) -> str:
+def stylesheet(
+    theme: str,
+    primary: str | None = None,
+    accent: str | None = None,
+    style: str | None = None,
+) -> str:
+    """Return the QSS for ``theme`` (dark/light) under the given ``style``.
+
+    The HTML style runs the same base sheet through the flat post-processor so
+    it carries no gradients, translucent fills or rounded corners, which keeps
+    it unmistakably distinct from the glass styles.
+    """
     name = theme if theme in THEME_ORDER else "dark"
     path = THEME_DIR / f"{name}.qss"
     try:
@@ -209,6 +222,18 @@ def stylesheet(theme: str, primary: str | None = None, accent: str | None = None
         }
     for old, new in replacements.items():
         text = text.replace(old, new)
+
+    if (style if style is not None else _style) == "html":
+        palette = COLORS[name]
+        text = flat.build_flat_sheet(
+            text,
+            primary=primary,
+            accent=accent,
+            surface=palette["card"],
+            text_color=palette["text"],
+            muted=palette["muted"],
+            border=palette["border"],
+        )
     return text
 
 
@@ -232,7 +257,7 @@ def apply_theme(
     _primary = primary or COLORS[base]["accent"]
     _accent = accent or COLORS[base]["accent2"]
 
-    app.setStyleSheet(stylesheet(base, _primary, _accent))
+    app.setStyleSheet(stylesheet(base, _primary, _accent, _style))
     c = colors(base)
     palette = app.palette()
     palette.setColor(QPalette.ColorRole.Window, QColor(c["bg"]))
