@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from ...services import screenshots as shots
 from ...services.util import human_age, human_size
+from ..dialog_page import run_in_window
 from .common import card, open_path, start_task
 
 THUMB_SIZE = QSize(232, 132)
@@ -122,7 +123,7 @@ class ScreenshotsTab(QWidget):
         )
 
     @staticmethod
-    def _load_thumbs(items, progress, cancelled) -> list[tuple[shots.ScreenshotInfo, "QImage"]]:
+    def _load_thumbs(items, progress, cancelled) -> list[tuple[shots.ScreenshotInfo, QImage]]:
         result: list[tuple[shots.ScreenshotInfo, QImage]] = []
         for index, info in enumerate(items):
             if cancelled():

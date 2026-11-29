@@ -14,10 +14,6 @@ def human_size(size: int | float) -> str:
     return f"{size} B"
 
 
-def human_speed(bytes_per_second: float) -> str:
-    return f"{human_size(bytes_per_second)}/s"
-
-
 def human_age(timestamp: float, now: float | None = None) -> str:
     if not timestamp:
         return "—"

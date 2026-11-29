@@ -9,12 +9,12 @@ and Fabric API are then pulled from Modrinth for the exact game version.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 from ..constants import FABRIC_META
-from . import net, modrinth
+from . import modrinth, net
 
 StageCallback = Callable[[str, int, int], None]
 CancelCallback = Callable[[], bool]

@@ -1,0 +1,37 @@
+# Ruff configuration for CoreNextLauncher.
+#
+# Scope note: this is a PySide6 desktop launcher whose workflows (launch, online
+# multiplayer, modpack install) are already verified by hand.  The rule set is
+# limited to correctness, import hygiene and dead-code detection so that
+# `ruff check . --fix` cleans the codebase without re-shaping control flow that
+# currently works.
+
+lint.select = [
+    "F",    # pyflakes: undefined names, unused imports/variables
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "I",    # import sorting
+    "UP",   # pyupgrade: deprecated stdlib imports/aliases
+    "B",    # bugbear: real bug patterns
+    "C4",   # comprehensions
+    "SIM",  # simplify
+    "PERF", # performance (dead-code adjacent)
+    "FURB", # refurb / modernisation
+    "PIE",  # misc lint helpers
+    "RUF",  # ruff-specific (unused noqa, etc.)
+]
+
+lint.ignore = [
+    "E501",   # no line-length limit in this codebase
+    "RUF001", # ambiguous unicode: Chinese UI strings are expected
+    "RUF002", # ambiguous unicode in docstrings
+    "RUF003", # ambiguous unicode in comments
+    "RUF100", # unused-noqa is left alone: old noqa markers are harmless
+]
+
+[lint.per-file-ignores]
+"tests/*" = ["S101"]
+"setup.py" = ["S603", "S607", "E402"]
+
+[lint.isort]
+known-first-party = ["launcher"]

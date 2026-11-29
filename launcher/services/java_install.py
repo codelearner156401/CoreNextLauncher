@@ -11,9 +11,9 @@ from __future__ import annotations
 import re
 import shutil
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 from ..constants import ADOPTIUM_API
 from ..paths import kernel_dir

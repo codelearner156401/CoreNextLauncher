@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame,
+    QLabel,
+    QScrollArea,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..widgets import install_tab_transition
-
 from .diagnose_tab import DiagnoseTab
 from .download_tab import DownloadTab
 from .modpack_tab import ModpackImportDialog, ModpackTab
@@ -16,7 +22,7 @@ from .screenshots_tab import ScreenshotsTab
 from .servers_tab import ServersTab
 from .shortcuts_tab import ShortcutsTab
 
-__all__ = ["ToolboxPage", "ModpackImportDialog"]
+__all__ = ["ModpackImportDialog", "ToolboxPage"]
 
 
 class ToolboxPage(QWidget):

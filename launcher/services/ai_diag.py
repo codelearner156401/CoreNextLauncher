@@ -7,9 +7,9 @@ plain-language verdict.  The API key is stored with DPAPI in ``secrets.json``.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 from ..constants import DEFAULT_AI_ENDPOINT, DEFAULT_AI_MODEL
 from ..secrets import load_secret, save_secret

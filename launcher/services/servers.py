@@ -45,7 +45,7 @@ class ServerEntry:
         }
 
     @classmethod
-    def from_dict(cls, raw: dict) -> "ServerEntry":
+    def from_dict(cls, raw: dict) -> ServerEntry:
         return cls(
             name=str(raw.get("name") or raw.get("address") or "服务器"),
             address=str(raw.get("address") or ""),
@@ -203,7 +203,7 @@ def ping(address: str, port: int | None = None, timeout: float = 3.5) -> ServerS
                     _read_exact(sock, 8)
             except (OSError, PingError):
                 pass
-    except socket.timeout:
+    except TimeoutError:
         status.error = "连接超时"
         return status
     except ConnectionRefusedError:
@@ -267,22 +267,6 @@ def ping_many(entries: list[ServerEntry], timeout: float = 3.5, workers: int = 6
 
     with ThreadPoolExecutor(max_workers=min(workers, len(entries))) as pool:
         return list(pool.map(run, entries))
-
-
-def favicon_pixmap_data(status: ServerStatus) -> bytes:
-    """Decode the base64 PNG icon returned by the server (empty on failure)."""
-    if not status.favicon:
-        return b""
-    try:
-        _prefix, _separator, payload = status.favicon.partition(",")
-        return base64.b64decode(payload)
-    except (ValueError, TypeError):
-        return b""
-
-
-def favicon_cache_path(entry: ServerEntry) -> Path:
-    safe = "".join(ch if ch.isalnum() or ch in "-._" else "_" for ch in entry.target)
-    return cache_dir() / "server_icons" / f"{safe}.png"
 
 
 # -------------------------------------------------------------------- store

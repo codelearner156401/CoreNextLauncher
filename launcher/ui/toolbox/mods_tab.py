@@ -6,7 +6,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from PySide6.QtCore import QUrl, Qt, Signal
+from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QBrush, QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -25,12 +25,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...services import modrinth, mods as mods_service
+from ...services import modrinth
+from ...services import mods as mods_service
 from ...services.modrinth import ModUpdate
 from ...services.util import human_size
-from ..widgets import natural_key
 from ..dialog_page import run_in_window
 from ..loading_overlay import LoadingOverlay
+from ..widgets import natural_key
 from .common import card, open_path, start_task
 
 COLUMNS = ("启用", "名称", "版本", "作者", "Mod ID", "加载器", "大小", "文件")

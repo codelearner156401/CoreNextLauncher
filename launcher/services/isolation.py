@@ -106,5 +106,3 @@ def set_isolation(
     return target
 
 
-def isolated_versions(instance: str | Path) -> list[str]:
-    return sorted(load_state(instance))

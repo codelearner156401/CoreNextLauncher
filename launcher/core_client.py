@@ -19,8 +19,9 @@ import json
 import os
 import subprocess
 import threading
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any
 
 from .paths import app_root, core_path
 
@@ -120,7 +121,7 @@ class CoreClient:
             creationflags=creationflags,
         )
 
-    def clone(self) -> "CoreClient":
+    def clone(self) -> CoreClient:
         """Return a client with the same kernel path but its own registration.
 
         Workers each own a clone so stopping one core command can never

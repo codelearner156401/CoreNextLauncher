@@ -26,7 +26,6 @@ from .. import theme
 from ..services import skins
 from .tasks import start_task
 
-
 # 64x64 皮肤的正面 UV（1 单位 = 1 皮肤像素）：
 #   头 (8,8) 8x8 · 身体 (20,20) 8x12 · 右臂 (44,20) w x 12 · 左臂 (36,52) w x 12
 #   右腿 (4,20) 4x12 · 左腿 (20,52) 4x12
@@ -380,8 +379,10 @@ class SkinPanel(QFrame):
     def _export(self) -> None:
         if self._current is None:
             return
+        import shutil
+        import time
+
         from ..paths import exports_dir
-        import shutil, time
 
         target_dir = exports_dir()
         target_dir.mkdir(parents=True, exist_ok=True)

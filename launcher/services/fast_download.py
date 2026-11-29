@@ -17,8 +17,9 @@ import re
 import threading
 import time
 import urllib.parse
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
 
 from ..paths import config_dir
 from . import net

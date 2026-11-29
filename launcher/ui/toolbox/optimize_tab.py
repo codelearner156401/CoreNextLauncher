@@ -19,9 +19,9 @@ from PySide6.QtWidgets import (
 )
 
 from ...services import fabric_install, java_install, java_scan
+from ..dialog_page import run_in_window
 from ..widgets import ShimmerProgressBar, natural_key
 from .common import card, human_size, start_task
-from ..dialog_page import run_in_window
 
 JAVA_MAJORS = (21, 17, 25, 8)
 

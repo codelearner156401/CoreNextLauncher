@@ -13,10 +13,10 @@ from __future__ import annotations
 import re
 import ssl
 import urllib.request
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterator, Sequence
 
 from ..constants import MODRINTH_API
 from . import modpack, modrinth, net

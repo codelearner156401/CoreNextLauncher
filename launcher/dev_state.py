@@ -30,7 +30,7 @@ class DeveloperState:
     offline: bool = False
     offline_ack: bool = False
 
-    def normalized(self) -> "DeveloperState":
+    def normalized(self) -> DeveloperState:
         self.developer_unlocked = bool(self.developer_unlocked)
         self.offline = bool(self.offline and self.offline_ack)
         self.offline_ack = bool(self.offline)

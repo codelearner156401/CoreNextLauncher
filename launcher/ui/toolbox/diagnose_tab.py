@@ -21,6 +21,7 @@ from ...services import crash as crash_service
 from ...services.util import human_age
 from ..ai_dialog import AIDialog, api_key_configured
 from ..crash_dialog import CrashDialog
+from ..dialog_page import run_in_window
 from .common import card, open_path
 
 

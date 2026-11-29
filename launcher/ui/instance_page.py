@@ -28,10 +28,10 @@ from PySide6.QtWidgets import (
 
 from ..services import instances, isolation
 from ..services.util import human_age
-from .tasks import start_task
 from .dialog_page import run_in_window
-from .widgets import HoverCard, ShimmerProgressBar
+from .tasks import start_task
 from .toolbox.common import open_path
+from .widgets import HoverCard, ShimmerProgressBar
 
 
 def _card(title: str, subtitle: str = ""):

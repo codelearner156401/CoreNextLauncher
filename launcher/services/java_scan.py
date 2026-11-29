@@ -14,10 +14,10 @@ import re
 import shutil
 import struct
 import subprocess
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterable
 
 from ..paths import kernel_dir
 

@@ -12,13 +12,13 @@ import hashlib
 import http.client
 import json
 import os
-import socket
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 USER_AGENT = "CoreNextLauncher/1.9.4 (Windows; Minecraft launcher)"
 DEFAULT_TIMEOUT = 30.0
@@ -92,7 +92,7 @@ def open_url(
                     time.sleep(_retry_delay(attempt))
                     continue
             raise NetworkError(_http_message(url, exc.code, body)) from exc
-        except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError) as exc:
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
             last_error = exc
             reason = getattr(exc, "reason", exc)
             if attempt + 1 < max(1, retries):
@@ -162,10 +162,6 @@ def file_sha1(path: Path) -> str:
         for block in iter(lambda: handle.read(CHUNK), b""):
             digest.update(block)
     return digest.hexdigest()
-
-
-def sha1_text(path: Path) -> str:
-    return file_sha1(Path(path))
 
 
 def download(

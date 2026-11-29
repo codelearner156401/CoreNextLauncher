@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QWidget
 
-_ACTIVE: set["Task"] = set()
+_ACTIVE: set[Task] = set()
 
 
 class Task(QThread):
@@ -65,7 +66,7 @@ def start_task(
     tasks = getattr(owner, "_tasks", None)
     if tasks is None:
         tasks = set()
-        setattr(owner, "_tasks", tasks)
+        owner._tasks = tasks
     tasks.add(task)
     _ACTIVE.add(task)
 

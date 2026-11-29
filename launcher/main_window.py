@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import time
 from pathlib import Path
 
@@ -33,38 +32,45 @@ from PySide6.QtWidgets import (
 
 from . import APP_NAME, APP_VERSION, anim, dev_state
 from .account import clear_account, load_account, save_account
-from .auth import AuthError, AuthNetworkError, refresh_account
 from .config import AppConfig, save_config
 from .constants import DEFAULT_MS_CLIENT_ID
 from .core_client import CoreClient
 from .java import normalize_java_path
 from .paths import ensure_workspace, logs_dir, workspace_root, workspace_writable
+from .services import (
+    account_refresh,
+    isolation,
+    java_install,
+    java_resolve,
+    mod_preflight,
+    updater,
+)
 from .services import backup as backup_service
 from .services import crash as crash_service
-from .services import java_install
-from .services import isolation
-from .services import java_scan
-from .services import mods as mods_service
-from .services import updater
-from .theme import THEME_LABELS, apply_acrylic, apply_theme, apply_window_effects
+from .theme import apply_acrylic, apply_theme, apply_window_effects
 from .ui.account_dialog import AccountDialog
 from .ui.crash_dialog import CrashDialog
-from .ui.debug_pages import AnimationPreviewPage
 from .ui.dialog_page import DialogPage, run_in_window
 from .ui.glass import BackgroundWidget, GlassFrame
 from .ui.instance_page import InstancePage
-from .ui.inwindow import install as install_inwindow_hooks, install_input_hooks, install_file_hooks, install_color_hooks, run_message_box, set_host as set_inwindow_host
+from .ui.inwindow import install as install_inwindow_hooks
+from .ui.inwindow import (
+    install_color_hooks,
+    install_file_hooks,
+    install_input_hooks,
+    run_message_box,
+)
+from .ui.inwindow import set_host as set_inwindow_host
 from .ui.loading_overlay import LoadingOverlay
 from .ui.mod_detail_page import ModDetailPage
 from .ui.multiplayer_page import MultiplayerPage
 from .ui.pages import InstallPage, LogPage, SettingsPage
 from .ui.skin_page import SkinPage
 from .ui.start_page import StartPage
-from .ui.subpage import SubPage
-from .ui.version_browser import VersionBrowserPage
 from .ui.tasks import cancel_tasks, start_task
 from .ui.toolbox import ModpackImportDialog, ToolboxPage
 from .ui.update_dialog import UpdateDialog
+from .ui.version_browser import VersionBrowserPage
 from .ui.widgets import (
     TYPE_LABELS,
     AnimatedLaunchButton,
@@ -857,47 +863,15 @@ class MainWindow(QMainWindow):
         return "skipped"
 
     def _preflight_mods(self, game_dir: Path) -> bool:
-        try:
-            mod_list, _folder = mods_service.load_mods(game_dir)
-        except Exception:
+        result = mod_preflight.scan(game_dir)
+        if result.healthy:
+            if result.message:
+                self.log_page.log("muted", result.message)
             return True
-        if not mod_list:
-            return True
-        report = mods_service.scan_conflicts(mod_list)
-        if report.healthy:
-            self.log_page.log("muted", f"启动前 Mod 预扫描：{len(mod_list)} 个 Mod，未发现冲突。")
-            return True
-        lines = [f"启动前扫描到 {len(mod_list)} 个 Mod，存在以下问题：", ""]
-        if report.duplicates:
-            lines.append("重复 Mod ID：")
-            for mod_id, names in sorted(report.duplicates.items()):
-                lines.append(f"  · {mod_id}：{', '.join(sorted(names))}")
-        if report.duplicate_files:
-            lines.append("同名 jar 文件：")
-            for _name, names in sorted(report.duplicate_files.items()):
-                lines.append(f"  · {', '.join(sorted(names))}")
-        if report.missing:
-            lines.append("缺失前置：")
-            for owner, dep, jar in report.missing[:25]:
-                lines.append(f"  · {owner} 需要 {dep}（{jar}）")
-        if report.disabled_deps:
-            lines.append("前置已安装但被禁用：")
-            for owner, dep, jar in report.disabled_deps[:15]:
-                lines.append(f"  · {owner} 需要 {dep}（{jar}）")
-        if report.version_mismatch:
-            lines.append(f"依赖版本区间不满足（{len(report.version_mismatch)} 条）：")
-            for owner, dep, jar in report.version_mismatch[:15]:
-                lines.append(f"  · {owner} → {dep}（{jar}）")
-        if report.conflicts:
-            lines.append(f"声明的不兼容（{len(report.conflicts)} 条）：")
-            for owner, dep, jar in report.conflicts[:15]:
-                lines.append(f"  · {owner} → {dep}（{jar}）")
-        lines.append("")
-        lines.append("仍要继续启动吗？")
         answer = QMessageBox.question(
             self,
             "Mod 启动前预检测",
-            "\n".join(lines),
+            result.message,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -1189,99 +1163,37 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _required_java_major(version_data: dict, version_id: str) -> int:
-        manifest = version_data.get("raw")
-        if isinstance(manifest, dict):
-            meta = manifest.get("javaVersion")
-            if isinstance(meta, dict):
-                try:
-                    major = int(meta.get("majorVersion") or 0)
-                except (TypeError, ValueError):
-                    major = 0
-                if major:
-                    return major
-        match = re.search(r"(1\.\d+(?:\.\d+)?)", version_id or "")
-        if not match:
-            match = re.match(r"(\d+\.\d+(?:\.\d+)?)", version_id or "")
-        if match:
-            return java_install.suggested_major(match.group(1))
-        return 0
+        return java_resolve.required_java_major(version_data, version_id)
 
     @staticmethod
     def _java_compatible(required: int, actual: int) -> bool:
-        if not required or not actual:
-            return True
-        if required <= 8:
-            return actual == required
-        if required == 16:
-            return actual in (16, 17)
-        # Java 17+ runtimes can usually run versions that only require 17.
-        return actual >= required
+        return java_resolve.java_compatible(required, actual)
 
     def _resolve_java(self, version_data: dict, configured: str) -> str:
-        """Pick a runtime that matches the Java major the version expects."""
-        manifest = version_data.get("raw")
-        meta = manifest.get("javaVersion") if isinstance(manifest, dict) else None
-        component = ""
-        major = 0
-        if isinstance(meta, dict):
-            component = str(meta.get("component") or "")
-            try:
-                major = int(meta.get("majorVersion") or 0)
-            except (TypeError, ValueError):
-                major = 0
-        path = Path(configured)
-        try:
-            if (
-                component
-                and path.parent.name.lower() == "bin"
-                and path.parent.parent.name.startswith("java-runtime-")
+        """Pick a runtime that matches the Java major the version expects.
+
+        The decision logic lives in :mod:`launcher.services.java_resolve`; this
+        wrapper only supplies the GUI-side effects (log page, wait cursor).
+        """
+        game_dir = str(self.settings_page.values().get("game_dir", "") or "")
+        plan = java_resolve.resolve_java(
+            version_data,
+            configured,
+            game_dir=game_dir,
+            log=self.log_page.log,
+            wait_cursor=lambda busy: (
+                QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+                if busy
+                else QApplication.restoreOverrideCursor()
+            ),
+        )
+        if plan.offer_install_major:
+            version_id = str(version_data.get("id", ""))
+            if self._offer_java_install(
+                plan.path, version_data, version_id, plan.offer_install_major
             ):
-                runtime_root = path.parent.parent.parent
-                exe_name = "javaw.exe" if path.name.lower() == "javaw.exe" else "java.exe"
-                candidate = runtime_root / component / "bin" / exe_name
-                if candidate.is_file() and candidate.resolve() != path.resolve():
-                    self.log_page.log(
-                        "info",
-                        f"版本要求 Java {major or ''}（{component}），已自动切换运行时：{candidate}",
-                    )
-                    configured = str(candidate)
-                    path = candidate
-        except OSError:
-            pass
-
-        required = self._required_java_major(
-            version_data, str(version_data.get("id", ""))
-        )
-        if not required or not path.is_file():
-            return configured
-        install = java_scan.probe_java(path)
-        if install is None or not install.major:
-            return configured
-        if self._java_compatible(required, install.major):
-            return configured
-
-        self.log_page.log(
-            "warn",
-            f"该版本需要 Java {required}，当前为 Java {install.major}，正在查找本机运行时…",
-        )
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            installs = java_scan.scan_java(str(self.settings_page.values().get("game_dir", "")) or None)
-        finally:
-            QApplication.restoreOverrideCursor()
-        match = java_scan.find_by_major(installs, required)
-        if match is not None:
-            self.log_page.log(
-                "info", f"已自动切换 Java：{match.path}（Java {match.major}）"
-            )
-            return match.path
-
-        self.log_page.log("warn", f"没有找到 Java {required}。")
-        if self._offer_java_install(
-            str(path), version_data, str(version_data.get("id", "")), required
-        ):
-            return ""
-        return configured
+                return ""
+        return plan.path
 
     # -------------------------------------------------------------- install
     def start_install(self, version_id: str) -> None:
@@ -1468,15 +1380,13 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _refresh_account_blocking(account):
-        """Run the Mojang refresh off the GUI thread, keeping the error kind."""
-        try:
-            return ("ok", refresh_account(account))
-        except AuthNetworkError as exc:
-            return ("network", str(exc))
-        except AuthError as exc:
-            return ("auth", str(exc))
-        except Exception as exc:  # reported through the log page, as before
-            return ("error", str(exc))
+        """Run the Mojang refresh off the GUI thread, keeping the error kind.
+
+        The HTTPS/error-classification work lives in
+        :mod:`launcher.services.account_refresh` so it can be tested without a
+        window; this shim keeps the worker's ``(progress, cancelled)`` contract.
+        """
+        return account_refresh.refresh_off_thread(account)
 
     def _on_account_refreshed(self, result) -> None:
         kind, payload = result
@@ -1571,9 +1481,7 @@ class MainWindow(QMainWindow):
         if not isinstance(event, dict):
             return
         etype = str(event.get("type", "raw"))
-        if etype == "status":
-            self.log_page.log("info", f"[内核] {event.get('text', '')}")
-        elif etype == "log":
+        if etype == "status" or etype == "log":
             self.log_page.log("info", f"[内核] {event.get('text', '')}")
         elif etype == "progress":
             self.log_page.log(

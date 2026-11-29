@@ -37,9 +37,9 @@ import sys
 import threading
 import urllib.request
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 from ..paths import workspace_root
 
@@ -130,10 +130,6 @@ def tools_dir() -> Path:
 
 def core_path() -> Path:
     return tools_dir() / CORE_EXE
-
-
-def cli_path() -> Path:
-    return tools_dir() / CLI_EXE
 
 
 def bundled_dir() -> Path | None:
@@ -632,11 +628,3 @@ class LinkSession:
             pass
 
 
-def clear_legacy_store() -> None:
-    """Delete the room cache written by the old local-JSON implementation."""
-    try:
-        target = workspace_root() / "cache" / "terracotta_rooms.json"
-        if target.is_file():
-            target.unlink()
-    except OSError:
-        pass

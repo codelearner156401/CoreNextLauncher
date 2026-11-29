@@ -142,7 +142,7 @@ class AppConfig:
     # value means "use the built-in default nodes".
     mp_peer_nodes: str = ""
 
-    def normalized(self) -> "AppConfig":
+    def normalized(self) -> AppConfig:
         """Fill in a sensible default game directory."""
         if not self.game_dir:
             self.game_dir = str(default_instance_dir())
