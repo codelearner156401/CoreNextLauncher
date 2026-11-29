@@ -233,6 +233,7 @@ def stylesheet(
             text_color=palette["text"],
             muted=palette["muted"],
             border=palette["border"],
+            base=name,
         )
     return text
 

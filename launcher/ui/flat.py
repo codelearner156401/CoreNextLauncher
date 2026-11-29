@@ -23,6 +23,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from . import palette
+
 FLAT_RADIUS = 2
 
 _GRADIENT_RE = re.compile(
@@ -48,11 +50,7 @@ def _blend_on(red: int, green: int, blue: int, alpha: float, surface: str) -> st
     """Composite a translucent colour over an opaque surface colour."""
     base = surface.lstrip("#")
     sr, sg, sb = (int(base[i : i + 2], 16) for i in (0, 2, 4))
-    return "#{:02x}{:02x}{:02x}".format(
-        round(red * alpha + sr * (1 - alpha)),
-        round(green * alpha + sg * (1 - alpha)),
-        round(blue * alpha + sb * (1 - alpha)),
-    )
+    return f"#{round(red * alpha + sr * (1 - alpha)):02x}{round(green * alpha + sg * (1 - alpha)):02x}{round(blue * alpha + sb * (1 - alpha)):02x}"
 
 
 def flatten_stylesheet(
@@ -114,9 +112,19 @@ def build_flat_sheet(
     text_color: str,
     muted: str,
     border: str,
+    base: str = "light",
 ) -> str:
-    """Return the final flat sheet: rewritten base + explicit flat overrides."""
+    """Return the final flat sheet: rewritten base + explicit flat overrides.
+
+    ``primary`` is the colour the user picked in the 主题调色盘; every other
+    accent shade (hover, pressed, label colour) is derived from it here so a
+    single stored hex string drives the whole flat theme.
+    """
     flat = flatten_stylesheet(base_sheet, primary, accent, surface, text_color)
+    shades = palette.palette_for(primary, base)
+    on_primary = shades["on_primary"]
+    hover = shades["primary_hover"]
+    pressed = shades["primary_pressed"]
     # The overrides below make the "flat" contract explicit rather than implied
     # by pattern matching, so a future edit to the base sheet cannot quietly
     # reintroduce rounding onto the HTML style.
@@ -134,21 +142,21 @@ QPushButton#Accent {{
     background: {primary};
     border: none;
     border-radius: {FLAT_RADIUS}px;
-    color: #ffffff;
+    color: {on_primary};
 }}
 
 QPushButton#LaunchButton:hover,
 QPushButton#Primary:hover,
 QPushButton#Accent:hover {{
-    background: {primary};
-    color: #ffffff;
+    background: {hover};
+    color: {on_primary};
 }}
 
 QPushButton#LaunchButton:pressed,
 QPushButton#Primary:pressed,
 QPushButton#Accent:pressed {{
-    background: {accent};
-    color: #ffffff;
+    background: {pressed};
+    color: {on_primary};
 }}
 
 QPushButton#LaunchButton:disabled,
@@ -168,6 +176,11 @@ QProgressBar::chunk {{
 
 QSlider::sub-page:horizontal {{
     background: {primary};
+    border-radius: {FLAT_RADIUS}px;
+}}
+
+QSlider::handle:horizontal {{
+    border: 2px solid {primary};
     border-radius: {FLAT_RADIUS}px;
 }}
 

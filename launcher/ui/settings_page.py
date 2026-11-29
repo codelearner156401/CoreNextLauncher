@@ -41,6 +41,7 @@ from .. import anim, theme
 from ..constants import APP_NAME, APP_VERSION
 from ..dev_state import DeveloperState
 from ..services import ai_diag, java_scan, jvm
+from . import palette
 from ._common import (
     _card,
     _field,
@@ -699,6 +700,77 @@ class SettingsPage(QWidget):
         color_row.addStretch(1)
         layout.addLayout(color_row)
 
+        # ------------------------------------------------ 主题调色盘 (HTML only)
+        # The flat HTML style exposes a single-colour palette: the user picks
+        # one main colour, everything else is derived (see ui/palette.py).
+        self.palette_row = QWidget()
+        palette_layout = QVBoxLayout(self.palette_row)
+        palette_layout.setContentsMargins(0, 0, 0, 0)
+        palette_layout.setSpacing(8)
+
+        palette_title = QLabel("主题调色盘")
+        palette_title.setObjectName("SectionTitle")
+        palette_layout.addWidget(palette_title)
+        palette_hint = QLabel(
+            "HTML 界面专用：选一个主色调，辅助色与悬停/按下状态会自动推导，"
+            "选择结果写入 config.json 的 theme_profiles.html.primary。"
+        )
+        palette_hint.setObjectName("Hint")
+        palette_hint.setWordWrap(True)
+        palette_layout.addWidget(palette_hint)
+
+        swatch_row = QHBoxLayout()
+        swatch_row.setSpacing(6)
+        swatch_row.addWidget(_field("预设"))
+        self.palette_buttons: list[QPushButton] = []
+        for _key, label, hex_value in palette.HTML_PRESETS:
+            button = QPushButton()
+            button.setObjectName("PaletteSwatch")
+            button.setFixedSize(26, 26)
+            button.setToolTip(f"{label} {hex_value}")
+            button.setStyleSheet(
+                f"QPushButton#PaletteSwatch {{ background: {hex_value}; "
+                f"border: 1px solid {theme.colors('light')['border']}; "
+                f"border-radius: 2px; }}"
+            )
+            button.clicked.connect(
+                lambda _checked=False, value=hex_value: self._apply_palette(value)
+            )
+            self.palette_buttons.append(button)
+            swatch_row.addWidget(button)
+
+        self.palette_button = QPushButton("#2563eb")
+        self.palette_button.setObjectName("ColorSwatch")
+        self.palette_button.setFixedWidth(110)
+        self.palette_button.setToolTip("打开颜色选择器，自定义 HTML 界面主色调")
+        self.palette_button.clicked.connect(self._pick_palette_color)
+        swatch_row.addSpacing(8)
+        swatch_row.addWidget(self.palette_button)
+        swatch_row.addStretch(1)
+        palette_layout.addLayout(swatch_row)
+
+        # Live preview of the derived palette: main / secondary / text colour.
+        self.palette_preview = QWidget()
+        self.palette_preview.setFixedHeight(34)
+        self.palette_preview.setObjectName("PalettePreview")
+        self._palette_preview_layout = QHBoxLayout(self.palette_preview)
+        self._palette_preview_layout.setContentsMargins(0, 0, 0, 0)
+        self._palette_preview_layout.setSpacing(2)
+        self.palette_blocks: list[QLabel] = []
+        for _index in range(4):
+            block = QLabel()
+            block.setFixedHeight(34)
+            block.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._palette_preview_layout.addWidget(block, 1)
+            self.palette_blocks.append(block)
+        palette_layout.addWidget(self.palette_preview)
+
+        self.palette_hex = QLabel("")
+        self.palette_hex.setObjectName("Hint")
+        palette_layout.addWidget(self.palette_hex)
+
+        layout.addWidget(self.palette_row)
+
         glass_row = QHBoxLayout()
         glass_row.setSpacing(14)
         self.glass_check = QCheckBox("面板毛玻璃")
@@ -959,6 +1031,8 @@ class SettingsPage(QWidget):
         self._primary_color, self._accent_color = theme.preset_colors(key, base)
         self._set_color_button(self.primary_button, self._primary_color)
         self._set_color_button(self.accent_button, self._accent_color)
+        if self._is_html_style():
+            self._refresh_palette_preview()
         self._save_profile()
         self.appearance_changed.emit()
 
@@ -980,6 +1054,8 @@ class SettingsPage(QWidget):
             ci = self.color_preset.findData("custom")
         self.color_preset.setCurrentIndex(max(0, ci))
         self.color_preset.blockSignals(False)
+        if self._is_html_style():
+            self._refresh_palette_preview()
         self._save_profile()
         self.appearance_changed.emit()
 
@@ -988,6 +1064,86 @@ class SettingsPage(QWidget):
 
     def _pick_accent(self) -> None:
         self._pick_color("accent")
+
+    # ------------------------------------------------------- 主题调色盘 (HTML)
+    def _is_html_style(self) -> bool:
+        return self._active_style == "html"
+
+    def _html_primary(self) -> str:
+        return palette.normalize_hex(self._primary_color, "#2563eb")
+
+    def _apply_palette(self, value: str, *, emit: bool = True) -> None:
+        """Store *value* as the HTML main colour and refresh the preview."""
+        self._primary_color = palette.normalize_hex(value, "#2563eb")
+        # The flat style derives its secondary shade from the main colour, so
+        # keep the stored accent in sync instead of leaving a stale value.
+        self._accent_color = palette.palette_for(self._primary_color, "light")["accent"]
+        self._mark_palette_custom()
+        self._set_color_button(self.primary_button, self._primary_color)
+        self._set_color_button(self.accent_button, self._accent_color)
+        self._refresh_palette_preview()
+        self._save_profile()
+        if emit:
+            self.appearance_changed.emit()
+
+    def _mark_palette_custom(self) -> None:
+        index = self.color_preset.findData("custom")
+        if index < 0:
+            self.color_preset.addItem("自定义", "custom")
+            index = self.color_preset.findData("custom")
+        self.color_preset.blockSignals(True)
+        self.color_preset.setCurrentIndex(index)
+        self.color_preset.blockSignals(False)
+
+    def _pick_palette_color(self) -> None:
+        """Open the colour picker: the main colour drives the whole flat theme."""
+        chosen = QColorDialog.getColor(
+            QColor(self._html_primary()), self, "选择主题主色调"
+        )
+        if not chosen.isValid():
+            return
+        self._apply_palette(chosen.name())
+
+    def _refresh_palette_preview(self) -> None:
+        if not hasattr(self, "palette_blocks"):
+            return
+        shades = palette.palette_for(self._html_primary(), "light")
+        blocks = (
+            (shades["primary"], shades["on_primary"], "主色"),
+            (shades["primary_hover"], shades["on_primary"], "悬停"),
+            (shades["accent"], shades["on_accent"], "辅助"),
+            (shades["tint"], palette.readable_text(shades["tint"]), "选中"),
+        )
+        for block, (background, foreground, label) in zip(
+            self.palette_blocks, blocks, strict=True
+        ):
+            block.setText(label)
+            block.setStyleSheet(
+                f"background: {background}; color: {foreground}; "
+                f"border: none; border-radius: 2px; font-size: 12px;"
+            )
+        self.palette_button.setText(shades["primary"].upper())
+        self._set_color_button(self.palette_button, shades["primary"])
+        self.palette_hex.setText(
+            f"已保存：{shades['primary']} · 辅助色 {shades['accent']} · "
+            f"文字 {shades['on_primary']}"
+        )
+
+    def _sync_palette_visibility(self) -> None:
+        """The 主题调色盘 belongs to the HTML style only."""
+        if not hasattr(self, "palette_row"):
+            return
+        visible = self._is_html_style()
+        self.palette_row.setVisible(visible)
+        # The two-swatch "配色" row only drives the glass styles.
+        for widget in ("primary_button", "accent_button"):
+            button = getattr(self, widget, None)
+            if button is not None:
+                button.setVisible(not visible)
+        if hasattr(self, "color_preset"):
+            self.color_preset.setEnabled(not visible)
+        if visible:
+            self._refresh_palette_preview()
 
     def _on_loading_toggled(self, _checked: bool) -> None:
         if not self._loading_settings:
@@ -999,6 +1155,7 @@ class SettingsPage(QWidget):
         self.dim_slider.setEnabled(enabled)
         self.blur_value.setText(f"{self.blur_slider.value()}px")
         self.dim_value.setText(f"{self.dim_slider.value()}%")
+        self._sync_palette_visibility()
 
     def _on_glass_toggled(self, _checked: bool) -> None:
         self._sync_appearance_widgets()
@@ -1236,6 +1393,9 @@ class SettingsPage(QWidget):
     def refresh_appearance_theme(self) -> None:
         self._update_background_preview()
         self._update_splash_preview()
+        self._sync_palette_visibility()
+        if self._is_html_style():
+            self._refresh_palette_preview()
 
     def _build_automation_card(self) -> QFrame:
         card, layout = _card(
