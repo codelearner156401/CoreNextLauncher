@@ -29,8 +29,8 @@ from launcher.core_client import CoreClient
 from launcher.main_window import MainWindow
 from launcher.paths import ensure_workspace
 from launcher.theme import apply_theme, make_app_icon
-from launcher.ui.splash import create_splash
 from launcher.ui.account_dialog import shutdown_workers
+from launcher.ui.splash import create_splash
 from launcher.ui.tasks import shutdown_tasks
 
 
