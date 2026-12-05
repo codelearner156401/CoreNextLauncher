@@ -32,6 +32,14 @@ STYLE_LABELS = {
 STYLE_BASE = {"liquid": "dark", "frosted": "light", "html": "light"}
 THEME_DIR = Path(__file__).resolve().parent / "resources" / "themes"
 
+# 蒂芙尼蓝 — the default accent of the HTML flat style (2.0 Beta).
+TIFFANY_BLUE = "#77d7d7"
+# Secondary derived from it: a slightly deeper, cooler teal used for pressed
+# states and hover borders so the flat theme still reads as one palette.
+TIFFANY_BLUE_DEEP = "#4fb5b5"
+HTML_DEFAULT_PRIMARY = TIFFANY_BLUE
+HTML_DEFAULT_ACCENT = TIFFANY_BLUE_DEEP
+
 COLOR_PRESETS: dict[str, tuple[str, str]] = {
     "white": ("#94a3b8", "#cbd5e1"),
     "black": ("#64748b", "#475569"),

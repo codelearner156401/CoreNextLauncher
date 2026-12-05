@@ -44,9 +44,9 @@ _STYLE_DEFAULTS: dict[str, dict] = {
         "splash": "",
     },
     "html": {
-        "color": "blue",
-        "primary": "#2563eb",
-        "accent": "#7c3aed",
+        "color": "tiffany",
+        "primary": "#77d7d7",
+        "accent": "#4fb5b5",
         "base": "light",
         "glass": False,
         "system_blur": True,

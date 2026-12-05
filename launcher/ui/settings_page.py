@@ -739,7 +739,7 @@ class SettingsPage(QWidget):
             self.palette_buttons.append(button)
             swatch_row.addWidget(button)
 
-        self.palette_button = QPushButton("#2563eb")
+        self.palette_button = QPushButton(theme.HTML_DEFAULT_PRIMARY.upper())
         self.palette_button.setObjectName("ColorSwatch")
         self.palette_button.setFixedWidth(110)
         self.palette_button.setToolTip("打开颜色选择器，自定义 HTML 界面主色调")
@@ -917,10 +917,15 @@ class SettingsPage(QWidget):
     def _profile_defaults(self, style: str) -> dict:
         base = theme.STYLE_BASE.get(style, "dark")
         primary, accent = theme.COLOR_PRESETS["blue"]
-        if style in ("frosted", "html"):
+        color_key = "blue"
+        if style == "frosted":
             primary, accent = "#2563eb", "#7c3aed"
+        elif style == "html":
+            # 2.0 Beta ships 蒂芙尼蓝 as the flat theme's default accent.
+            primary, accent = theme.HTML_DEFAULT_PRIMARY, theme.HTML_DEFAULT_ACCENT
+            color_key = "tiffany"
         return {
-            "color": "blue",
+            "color": color_key,
             "primary": primary,
             "accent": accent,
             "base": base,
@@ -1070,11 +1075,11 @@ class SettingsPage(QWidget):
         return self._active_style == "html"
 
     def _html_primary(self) -> str:
-        return palette.normalize_hex(self._primary_color, "#2563eb")
+        return palette.normalize_hex(self._primary_color, theme.HTML_DEFAULT_PRIMARY)
 
     def _apply_palette(self, value: str, *, emit: bool = True) -> None:
         """Store *value* as the HTML main colour and refresh the preview."""
-        self._primary_color = palette.normalize_hex(value, "#2563eb")
+        self._primary_color = palette.normalize_hex(value, theme.HTML_DEFAULT_PRIMARY)
         # The flat style derives its secondary shade from the main colour, so
         # keep the stored accent in sync instead of leaving a stale value.
         self._accent_color = palette.palette_for(self._primary_color, "light")["accent"]
