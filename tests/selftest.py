@@ -632,6 +632,57 @@ def test_update_feed() -> None:
     else:
         check("missing version rejected", False)
 
+    # The exact Cloudflare Worker contract.
+    worker = update_feed.parse_manifest(
+        {
+            "latest_version": "2.0.10",
+            "download_url": "https://wwbix.lanzouu.com/b01i62i8qb",
+            "changelog": "更新说明...",
+            "force_update": False,
+        }
+    )
+    check("worker version", worker.version == "2.0.10", worker.version)
+    check("worker download", worker.download_url.startswith("https://wwbix.lanzouu.com/"))
+    check("worker changelog", worker.changelog == "更新说明...")
+    check("worker force_update false", worker.mandatory is False)
+    forced = update_feed.parse_manifest({"latest_version": "2.0.11", "force_update": True})
+    check("worker force_update true", forced.mandatory is True)
+
+    # "v2.0.10" and "2.0.10" describe the same build in either direction.
+    for left, right in (
+        ("v2.0.10", "2.0.10"),
+        ("2.0.10", "v2.0.10"),
+        ("V2.0.10", "2.0.10"),
+        ("2.0.10", "2.0.10.0"),
+    ):
+        check(f"same version {left}=={right}", update_feed.same_version(left, right))
+    check("v2.0.11 is newer than 2.0.10", update_feed.is_newer("v2.0.11", "2.0.10"))
+    check("v2.0.10 not newer than 2.0.10", not update_feed.is_newer("v2.0.10", "2.0.10"))
+    check("current version not newer than itself",
+          not update_feed.is_newer(APP_VERSION, APP_VERSION))
+
+
+def test_legal_gate(root: Path) -> None:
+    print("legal gate")
+    from launcher.config import AppConfig
+    from launcher.ui import eula_dialog
+
+    check("eula_accepted defaults to False", AppConfig().normalized().eula_accepted is False)
+    check(
+        "non-bool eula value rejected",
+        AppConfig(eula_accepted="yes").normalized().eula_accepted is False,
+    )
+    html = eula_dialog.build_document_html()
+    for phrase in ("与 Mojang 无关联", "不提供盗版", "AI 辅助生成", "按现状提供", "不承担连带责任"):
+        check(f"gate shows {phrase}", phrase in html)
+    check("gate includes disclaimer", "免责声明" in html)
+    check("gate includes third-party notices", "第三方组件声明" in html)
+    with tempfile.TemporaryDirectory() as temp:
+        cpath = Path(temp) / "c.json"
+        accepted = AppConfig(eula_accepted=True).normalized()
+        save_config(accepted, cpath)
+        check("eula_accepted persists", load_config(cpath).eula_accepted is True)
+
 
 def test_java_scan() -> None:
     print("java scan")
@@ -869,6 +920,7 @@ def main() -> int:
         test_modpack(root)
         test_servers()
         test_update_feed()
+        test_legal_gate(root)
         test_java_scan()
         test_ui(root)
     print()

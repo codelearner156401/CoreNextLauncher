@@ -22,13 +22,18 @@ from . import net
 
 _VERSION_RE = re.compile(r"v?(\d+(?:\.\d+)*)", re.IGNORECASE)
 
-# Keys a manifest may use for each concept, in priority order.
-_VERSION_KEYS = ("version", "latest_version", "latest", "new_version", "tag_name", "tag")
+# The release manifest served by the project's Cloudflare Worker uses exactly
+# these four keys:
+#   {"latest_version": "2.0.10", "download_url": "...",
+#    "changelog": "...", "force_update": false}
+# They are tried first; the extra aliases below keep older/other deployments
+# working without changing the primary contract.
+_VERSION_KEYS = ("latest_version", "version", "latest", "new_version", "tag_name", "tag")
 _CHANGELOG_KEYS = ("changelog", "changes", "release_notes", "notes", "body", "description")
 _DOWNLOAD_KEYS = ("download_url", "download", "exe_url", "file_url", "url", "link")
 _PAGE_KEYS = ("page_url", "release_url", "html_url", "homepage", "site")
 _PUBLISHED_KEYS = ("published_at", "release_date", "date", "time", "updated_at")
-_MANDATORY_KEYS = ("mandatory", "force", "required")
+_MANDATORY_KEYS = ("force_update", "mandatory", "force", "required")
 
 
 class UpdateFeedError(RuntimeError):
@@ -65,7 +70,12 @@ def parse_version(text: object) -> tuple[int, ...]:
 
 
 def is_newer(remote: object, local: object) -> bool:
-    """True when *remote* is a strictly higher version than *local*."""
+    """True when *remote* is a strictly higher version than *local*.
+
+    A leading ``v``/``V`` is presentation only: ``v2.0.10`` and ``2.0.10`` are
+    the same release, so they compare equal.  Trailing zeros are padded so
+    ``2.0`` and ``2.0.0`` also compare equal.
+    """
     remote_parts = parse_version(remote)
     local_parts = parse_version(local)
     if not remote_parts:
@@ -74,6 +84,15 @@ def is_newer(remote: object, local: object) -> bool:
     remote_padded = remote_parts + (0,) * (length - len(remote_parts))
     local_padded = local_parts + (0,) * (length - len(local_parts))
     return remote_padded > local_padded
+
+
+def same_version(first: object, second: object) -> bool:
+    """``v2.0.10`` / ``2.0.10`` / ``2.0.10.0`` all describe the same build."""
+    first_parts = parse_version(first)
+    second_parts = parse_version(second)
+    if not first_parts or not second_parts:
+        return False
+    return not is_newer(first, second) and not is_newer(second, first)
 
 
 def _first_string(source: dict[str, Any], keys: tuple[str, ...]) -> str:
@@ -138,8 +157,10 @@ def parse_manifest(payload: Any) -> UpdateRelease:
 
     changelog = _first_string(source, _CHANGELOG_KEYS)
 
+    # Normalise the display form but never lose the comparison semantics:
+    # "v2.0.10" and "2.0.10" are stored identically as "2.0.10".
     return UpdateRelease(
-        version=version.lstrip("vV"),
+        version=version.strip().lstrip("vV"),
         changelog=changelog,
         download_url=download,
         page_url=page,

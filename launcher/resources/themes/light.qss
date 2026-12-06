@@ -891,3 +891,64 @@ QListWidget#SkinList {
 }
 QListWidget#SkinList::item { padding: 7px 9px; border-radius: 6px; }
 QListWidget#SkinList::item:selected { background: #e8f0fe; color: #1d4ed8; }
+
+/* ------------------------------------------------------- EULA gate (first run)
+   Tiffany-blue flat styling for the mandatory agreement dialog that cover the
+   first launch.  No shadows, 2px corners, generous whitespace. */
+QDialog#EulaDialog {
+    background-color: #ffffff;
+    border: 1px solid #e5e5e7;
+}
+
+QLabel#EulaMark {
+    background-color: #77D7D7;
+    color: #ffffff;
+    font-size: 21px;
+    font-weight: 800;
+    border-radius: 10px;
+}
+
+QTextBrowser#EulaView {
+    background-color: #ffffff;
+    border: 1px solid #e5e5e7;
+    border-radius: 8px;
+    padding: 14px 16px;
+    color: #1d1d1f;
+}
+
+QDialog#EulaDialog QCheckBox {
+    color: #4b5563;
+    font-size: 13px;
+    spacing: 8px;
+}
+
+QDialog#EulaDialog QPushButton#Primary {
+    background-color: #77D7D7;
+    border: none;
+    border-radius: 8px;
+    color: #0f172a;
+    font-weight: 600;
+    padding: 10px 22px;
+}
+
+QDialog#EulaDialog QPushButton#Primary:hover {
+    background-color: #5fc4c4;
+}
+
+QDialog#EulaDialog QPushButton#Primary:disabled {
+    background-color: #e5e7eb;
+    color: #9ca3af;
+}
+
+QDialog#EulaDialog QPushButton#Ghost {
+    background: transparent;
+    border: 1px solid #e5e5e7;
+    border-radius: 8px;
+    color: #6b7280;
+    padding: 10px 20px;
+}
+
+QDialog#EulaDialog QPushButton#Ghost:hover {
+    border-color: #d0d0d6;
+    color: #1d1d1f;
+}

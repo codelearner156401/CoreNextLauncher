@@ -30,6 +30,7 @@ from launcher.main_window import MainWindow
 from launcher.paths import ensure_workspace
 from launcher.theme import apply_theme, make_app_icon
 from launcher.ui.account_dialog import shutdown_workers
+from launcher.ui.eula_dialog import show_legal_gate
 from launcher.ui.splash import create_splash
 from launcher.ui.tasks import shutdown_tasks
 
@@ -85,6 +86,10 @@ def main(argv: list[str] | None = None) -> int:
     # scene, so the persisted settings are applied before the splash exists.
     anim.set_speed(getattr(config, "animation_speed", 1.0))
     anim.set_loading_enabled(getattr(config, "loading_animation", True))
+
+    # Legal gate: blocks the launcher until the user accepts the disclaimer.
+    # Declining calls sys.exit(), so nothing below runs without consent.
+    show_legal_gate(app, config)
 
     splash = create_splash(config)
     if splash is not None:

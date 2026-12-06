@@ -139,6 +139,9 @@ class AppConfig:
     # Shared rendezvous nodes, one per line (or comma separated). An empty
     # value means "use the built-in default nodes".
     mp_peer_nodes: str = ""
+    # --- legal ---------------------------------------------------------
+    # The first-launch gate: False until the user accepts the EULA/disclaimer.
+    eula_accepted: bool = False
 
     def normalized(self) -> AppConfig:
         """Fill in a sensible default game directory."""
@@ -171,6 +174,8 @@ class AppConfig:
         if self.jvm_preset not in PRESET_LABELS:
             self.jvm_preset = "auto"
         self.jvm_args = sanitize_args(self.jvm_args)
+        # Tolerate hand-edited files: anything but a real True stays gated.
+        self.eula_accepted = getattr(self, "eula_accepted", False) is True
         nodes = getattr(self, "mp_peer_nodes", "")
         # Tolerate hand-edited/legacy files: only text can be a node list.
         self.mp_peer_nodes = nodes.strip() if isinstance(nodes, str) else ""

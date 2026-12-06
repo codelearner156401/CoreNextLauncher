@@ -37,7 +37,7 @@ CoreNextLauncher（下称"本项目"）是一个独立的、非官方的第三�
 
 ## 3. 按"现状"提供，不承担连带责任
 
-本软件按 **"现状"（AS IS）** 与 **"现有"（AS AVAILABLE）** 提供，不附带任何明示或默示的担保，包括但不限于对适销性、特定用途适用性、所有权及不侵权的任何担保。
+本软件按 **“现状”（AS IS）** 与 **“现有”（AS AVAILABLE）** 提供，不附带任何明示或默示的担保，包括但不限于对适销性、特定用途适用性、所有权及不侵权的任何担保。
 
 在适用法律允许的最大范围内，本项目的作者、贡献者与分发者**不对以下任何情形承担责任**：
 
@@ -84,7 +84,7 @@ CoreNextLauncher is an unofficial, independent project. It is **not affiliated w
 
 This project **does not provide, bundle, host, or distribute any copyrighted Minecraft game files**. All game files are obtained on the user's own machine through Mojang's official public endpoints, or supplied by the user.
 
-The software is provided **"AS IS"**, without warranty of any kind. To the maximum extent permitted by law, the authors and contributors **accept no liability** for account bans, data or world loss, system damage, legal or EULA-related consequences, or any indirect, incidental, or consequential damages arising from the use of this software.
+The software is provided **“现状”（AS IS）**, without warranty of any kind. To the maximum extent permitted by law, the authors and contributors **accept no liability** for account bans, data or world loss, system damage, legal or EULA-related consequences, or any indirect, incidental, or consequential damages arising from the use of this software.
 
 This project is intended **for learning, research, and community exchange only**. Users must own a legitimate Minecraft account and comply with the Minecraft EULA, Microsoft's terms, and any applicable third-party terms of service.
 
