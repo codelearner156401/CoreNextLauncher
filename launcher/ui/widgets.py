@@ -659,6 +659,29 @@ class AnimatedTabView(QWidget):
         self._subpages: list[QWidget] = []
         self._origins: dict[QWidget, int] = {}
         self._retired_pages: list[QWidget] = []
+        self._tab_icons_on: bool | None = None
+
+    def set_tab_icons(self, enabled: bool) -> None:
+        """Show thin line icons on the base tabs (HTML flat theme only).
+
+        The glass themes keep the original text-only strip, so this toggles the
+        icons off again when the style changes back.
+        """
+        if enabled == self._tab_icons_on:
+            return
+        self._tab_icons_on = enabled
+        from . import tab_icons
+
+        self.tab_bar.setIconSize(tab_icons.icon_size())
+        for index in range(self.tab_bar.count()):
+            label = self.tab_bar.tabText(index)
+            self.tab_bar.setTabIcon(
+                index,
+                tab_icons.icon_for_label(label) if enabled else tab_icons.empty_icon(),
+            )
+        # Icon presence changes the tabs' size hints.
+        self.tab_bar.updateGeometry()
+        self.tab_bar._update_scroll_buttons()
 
     def _clear_subpages(self) -> None:
         pages = list(self._subpages)

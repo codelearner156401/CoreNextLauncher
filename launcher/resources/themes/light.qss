@@ -219,7 +219,8 @@ QPushButton {
     background-color: #ffffff;
     border: 1px solid #dbe3ee;
     border-radius: 8px;
-    padding: 7px 14px;
+    /* 2.0 whitespace pass: roomier hit area, same visual weight. */
+    padding: 9px 18px;
     color: #334155;
 }
 

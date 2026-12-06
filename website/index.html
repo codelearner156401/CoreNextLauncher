@@ -14,7 +14,8 @@
     --muted: #6e6e73;
     --faint: #a1a1a6;
     --hairline: #e5e5ea;
-    --card-border: #e5e5e5;
+    --nav-h: 64px;
+    --maxw: 1080px;
   }
 
   *,
@@ -23,20 +24,14 @@
     box-sizing: border-box;
   }
 
-  html,
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
   body {
     margin: 0;
     padding: 0;
-  }
-
-  html {
-    /* Keep the layout stable when a mobile browser hides its address bar. */
-    -webkit-text-size-adjust: 100%;
-  }
-
-  body {
-    min-height: 100vh;
-    min-height: 100dvh;
     background: #ffffff;
     color: var(--ink);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue",
@@ -45,126 +40,193 @@
     font-synthesis: none;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    /* Flex centring works for both a short desktop viewport and a tall one. */
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 48px 24px;
   }
 
-  .page {
+  .wrap {
     width: 100%;
-    max-width: 560px;
+    max-width: var(--maxw);
     margin: 0 auto;
-    text-align: center;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+    padding: 0 24px;
   }
 
-  /* ---------------------------------------------------------------- logo */
-  .logo {
-    width: 80px;
-    height: 80px;
-    border-radius: 18px;
+  /* ------------------------------------------------------------ top nav */
+  .nav {
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: var(--nav-h);
+    background: #ffffff;
+    /* The only divider on the page: one hairline under the bar. */
+    border-bottom: 1px solid var(--hairline);
+    z-index: 50;
+  }
+
+  .nav .wrap {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-decoration: none;
+    color: var(--ink);
+    min-width: 0;
+  }
+
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
     background: var(--tiffany);
     color: #ffffff;
-    font-size: 44px;
+    font-size: 17px;
     font-weight: 800;
     line-height: 1;
-    letter-spacing: -0.02em;
     display: flex;
     align-items: center;
     justify-content: center;
-    /* Nudge the glyph so it looks optically centred, not box-centred. */
-    padding-bottom: 3px;
+    padding-bottom: 1px;
+    flex: 0 0 auto;
     user-select: none;
   }
 
-  /* --------------------------------------------------------------- copy */
-  .title {
-    margin: 28px 0 0;
-    font-size: clamp(30px, 8vw, 44px);
-    font-weight: 700;
-    letter-spacing: -0.035em;
-    line-height: 1.1;
-    /* The product name is one long token: let it shrink instead of overflow. */
-    overflow-wrap: anywhere;
+  .brand-name {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
   }
 
-  .subtitle {
-    margin: 12px 0 0;
-    font-size: clamp(14px, 3.6vw, 17px);
-    font-weight: 400;
+  .nav-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .nav-code {
+    font-size: 12px;
     color: var(--muted);
-    line-height: 1.6;
+    white-space: nowrap;
   }
 
-  /* ------------------------------------------------------------- button */
-  .download {
+  .btn-download {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 18px;
+    border-radius: 8px;
+    background: var(--tiffany);
+    color: #0f172a;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background-color 150ms ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .btn-download:hover {
+    background: var(--tiffany-dark);
+  }
+
+  .btn-download:focus-visible {
+    outline: 3px solid rgba(119, 215, 215, 0.55);
+    outline-offset: 2px;
+  }
+
+  /* --------------------------------------------------------------- hero */
+  .hero {
+    padding: calc(var(--nav-h) + 108px) 0 0;
+    text-align: center;
+  }
+
+  .hero h1 {
+    margin: 0 auto;
+    max-width: 15em;
+    font-size: clamp(38px, 7.2vw, 76px);
+    font-weight: 800;
+    line-height: 1.08;
+    letter-spacing: -0.04em;
+    /* The headline is plain Chinese: let it wrap naturally, never overflow. */
+    overflow-wrap: break-word;
+  }
+
+  .hero p {
+    margin: 26px auto 0;
+    max-width: 34em;
+    font-size: clamp(15px, 2.2vw, 18px);
+    line-height: 1.75;
+    color: var(--muted);
+  }
+
+  .hero-actions {
+    margin-top: 38px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+  }
+
+  .btn-hero {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    /* Sits right below the feature cards as the page's primary action. */
-    margin-top: 44px;
-    padding: 16px 40px;
-    max-width: 100%;
-    border-radius: 980px;
+    padding: 15px 34px;
+    border-radius: 10px;
     background: var(--tiffany);
     color: #0f172a;
-    font-size: clamp(15px, 4vw, 17px);
-    font-weight: 600;
+    font-size: 16px;
+    font-weight: 700;
     letter-spacing: -0.01em;
     text-decoration: none;
-    text-align: center;
-    transition: background-color 160ms ease;
+    transition: background-color 150ms ease;
     -webkit-tap-highlight-color: transparent;
   }
 
-  .download:hover {
+  .btn-hero:hover {
     background: var(--tiffany-dark);
   }
 
-  .download:active {
-    background: var(--tiffany-dark);
-  }
-
-  .download:focus-visible {
+  .btn-hero:focus-visible {
     outline: 3px solid rgba(119, 215, 215, 0.55);
     outline-offset: 3px;
   }
 
-  .code-note {
-    margin: 16px 0 0;
+  .hero-code {
     font-size: 13px;
-    font-weight: 400;
     color: var(--muted);
-    letter-spacing: 0.01em;
   }
 
   /* ----------------------------------------------------------- features */
   .features {
+    padding: 96px 0 0;
+  }
+
+  .features-grid {
     display: grid;
-    /* Two equal columns that can shrink below their content width. */
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    width: 100%;
-    margin-top: 36px;
-    text-align: center;
+    gap: 16px;
   }
 
   .feature {
-    padding: 20px 18px;
-    border: 1px solid var(--card-border);
-    border-radius: 8px;
+    padding: 26px 26px 24px;
+    border: 1px solid var(--hairline);
+    border-radius: 10px;
     background: #ffffff;
-    /* Flat by request: the border alone defines the card. */
+    text-align: left;
   }
 
   .feature h2 {
-    margin: 0 0 8px;
-    font-size: 15px;
+    margin: 0 0 10px;
+    font-size: 16px;
     font-weight: 700;
     line-height: 1.4;
     letter-spacing: -0.01em;
@@ -173,154 +235,217 @@
 
   .feature p {
     margin: 0;
-    font-size: 13px;
-    font-weight: 400;
-    line-height: 1.65;
+    font-size: 14px;
+    line-height: 1.7;
     color: var(--muted);
   }
 
-  /* -------------------------------------------------------------- links */
-  .links {
+  /* ------------------------------------------------------------- footer */
+  .footer {
+    margin-top: 110px;
+    padding: 40px 0 56px;
+    border-top: 1px solid var(--hairline);
+    text-align: center;
+  }
+
+  .footer-links {
     display: flex;
     align-items: center;
     justify-content: center;
     flex-wrap: wrap;
-    gap: 10px 18px;
-    margin-top: 44px;
-    padding-top: 28px;
-    border-top: 1px solid var(--hairline);
-    width: 100%;
+    gap: 8px 22px;
   }
 
-  .links a {
+  .footer-links a {
     color: var(--muted);
     font-size: 14px;
     font-weight: 500;
     text-decoration: none;
-    padding: 4px 2px;
-    transition: color 160ms ease;
+    transition: color 150ms ease;
     -webkit-tap-highlight-color: transparent;
   }
 
-  .links a:hover {
+  .footer-links a:hover {
     color: var(--tiffany-dark);
   }
 
-  .links a:focus-visible {
+  .footer-links a:focus-visible {
     outline: 2px solid rgba(119, 215, 215, 0.6);
-    outline-offset: 2px;
+    outline-offset: 3px;
     border-radius: 4px;
   }
 
-  /* --------------------------------------------------------- disclaimer */
   .disclaimer {
-    margin: 40px 0 0;
+    margin: 22px auto 0;
+    max-width: 460px;
     font-size: 12px;
     line-height: 1.7;
     color: var(--faint);
-    max-width: 440px;
   }
 
   /* --------------------------------------------------------- responsive */
-  @media (max-width: 480px) {
-    body {
-      padding: 40px 20px 32px;
-      /* On a phone the block reads better anchored slightly above centre. */
-      align-items: flex-start;
-      padding-top: 12vh;
+  @media (max-width: 720px) {
+    :root {
+      --nav-h: 56px;
     }
 
-    .logo {
-      width: 72px;
-      height: 72px;
-      border-radius: 16px;
-      font-size: 40px;
-    }
-
-    .title {
-      margin-top: 24px;
-    }
-
-    /* Stack the feature cards into a single readable column. */
-    .features {
-      grid-template-columns: 1fr;
+    .nav .wrap {
+      padding: 0 16px;
       gap: 10px;
-      margin-top: 30px;
+    }
+
+    .brand-name {
+      font-size: 14px;
+    }
+
+    /* The code would crowd the bar on a phone: keep it for the hero only. */
+    .nav-code {
+      display: none;
+    }
+
+    .btn-download {
+      padding: 8px 14px;
+      font-size: 12px;
+    }
+
+    .wrap {
+      padding: 0 18px;
+    }
+
+    .hero {
+      padding-top: calc(var(--nav-h) + 64px);
+    }
+
+    .hero-stats,
+    .hero-actions {
+      gap: 10px;
+    }
+
+    .btn-hero {
+      width: 100%;
+      max-width: 340px;
+      padding: 15px 24px;
+    }
+
+    .features {
+      padding-top: 64px;
+    }
+
+    .features-grid {
+      grid-template-columns: 1fr;
+      gap: 12px;
     }
 
     .feature {
-      padding: 18px 16px;
+      padding: 22px 20px;
     }
 
-    .download {
-      width: 100%;
-      margin-top: 30px;
-      padding: 16px 24px;
-    }
-
-    .links {
-      margin-top: 36px;
-      padding-top: 24px;
-    }
-
-    .disclaimer {
-      margin-top: 32px;
+    .footer {
+      margin-top: 72px;
+      padding: 32px 0 44px;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .download,
-    .links a {
+    html {
+      scroll-behavior: auto;
+    }
+
+    .btn-download,
+    .btn-hero,
+    .footer-links a {
       transition: none;
     }
   }
 </style>
 </head>
 <body>
-  <main class="page">
-    <div class="logo" aria-hidden="true">C</div>
 
-    <h1 class="title">CoreNextLauncher</h1>
-    <p class="subtitle">纯 AI 编写的极简 MC 启动器</p>
+  <!-- ------------------------------------------------------------- nav -->
+  <header class="nav">
+    <div class="wrap">
+      <a class="brand" href="#top">
+        <span class="brand-mark" aria-hidden="true">C</span>
+        <span class="brand-name">CoreNextLauncher</span>
+      </a>
+      <div class="nav-right">
+        <span class="nav-code">提取码 d6iq</span>
+        <a
+          class="btn-download"
+          href="https://wwbix.lanzouu.com/b01i62i8qb"
+          target="_blank"
+          rel="noopener noreferrer"
+        >⬇ 极速下载 2.0 Beta</a>
+      </div>
+    </div>
+  </header>
 
-    <section class="features" aria-label="核心特性">
-      <article class="feature">
-        <h2>🤖 纯 AI 驱动</h2>
-        <p>底层代码由 DeepSeek 辅助编写，缝合怪但真能跑。</p>
-      </article>
-      <article class="feature">
-        <h2>🌐 真实 P2P 联机</h2>
-        <p>内置 EasyTier 底层，支持 14 个备用节点。</p>
-      </article>
-      <article class="feature">
-        <h2>🎨 极简与调色</h2>
-        <p>独创 HTML 扁平化主题，内置专属调色盘。</p>
-      </article>
-      <article class="feature">
-        <h2>⚡ 极速下载</h2>
-        <p>C++ 多线程并发下载，内置全能百宝箱。</p>
-      </article>
+  <main id="top">
+    <!-- --------------------------------------------------------- hero -->
+    <section class="hero">
+      <div class="wrap">
+        <h1>纯 AI 编写的极简 MC 启动器</h1>
+        <p>
+          Python 写界面，C++ 管内核。能启动、能联机、能下载，
+          界面保持克制，不做多余的事。
+        </p>
+        <div class="hero-actions">
+          <a
+            class="btn-hero"
+            href="https://wwbix.lanzouu.com/b01i62i8qb"
+            target="_blank"
+            rel="noopener noreferrer"
+          >⬇ 极速下载 2.0 Beta</a>
+          <span class="hero-code">提取码：d6iq</span>
+        </div>
+      </div>
     </section>
 
-    <a
-      class="download"
-      href="https://wwbix.lanzouu.com/b01i62i8qb"
-      target="_blank"
-      rel="noopener noreferrer"
-    >⬇ 极速下载 2.0 Beta</a>
-    <p class="code-note">提取码：d6iq</p>
-
-    <nav class="links" aria-label="相关链接">
-      <a
-        href="https://github.com/codelearner156401/CoreNextLauncher"
-        target="_blank"
-        rel="noopener noreferrer"
-      >GitHub 源码</a>
-    </nav>
-
-    <footer class="disclaimer">
-      本项目完全开源，与 Mojang 无关，请支持正版。
-    </footer>
+    <!-- ----------------------------------------------------- features -->
+    <section class="features" aria-label="核心特性">
+      <div class="wrap">
+        <div class="features-grid">
+          <article class="feature">
+            <h2>🤖 纯 AI 驱动</h2>
+            <p>底层代码由 DeepSeek 辅助编写，能跑，也还在继续改。</p>
+          </article>
+          <article class="feature">
+            <h2>🌐 真实 P2P 联机</h2>
+            <p>内置 EasyTier，14 个备用节点，没有公网 IP 也能连。</p>
+          </article>
+          <article class="feature">
+            <h2>🎨 极简与调色</h2>
+            <p>HTML 扁平化主题，内置调色盘，颜色按你的习惯来。</p>
+          </article>
+          <article class="feature">
+            <h2>⚡ 极速下载</h2>
+            <p>C++ 多线程并发下载，断点续传，附带常用工具箱。</p>
+          </article>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <!-- ----------------------------------------------------------- footer -->
+  <footer class="footer">
+    <div class="wrap">
+      <nav class="footer-links" aria-label="相关链接">
+        <a
+          href="https://github.com/codelearner156401/CoreNextLauncher"
+          target="_blank"
+          rel="noopener noreferrer"
+        >GitHub 源码</a>
+        <a
+          href="https://www.bilibili.com/video/BV1hUyszQEWV/"
+          target="_blank"
+          rel="noopener noreferrer"
+        >B站宣传片</a>
+      </nav>
+      <p class="disclaimer">
+        本项目完全开源，与 Mojang 无关，请支持正版。
+      </p>
+    </div>
+  </footer>
+
 </body>
 </html>

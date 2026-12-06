@@ -31,7 +31,8 @@ def _flat_panel() -> tuple[QWidget, QVBoxLayout]:
     panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
     layout = QVBoxLayout(panel)
     layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(8)
+    # Extra breathing room between stacked cards (2.0 whitespace pass).
+    layout.setSpacing(14)
     return panel, layout
 
 
@@ -39,8 +40,9 @@ def _card(title: str | None = None, subtitle: str | None = None) -> tuple[HoverC
     frame = HoverCard()
     frame.setObjectName("Card")
     layout = QVBoxLayout(frame)
-    layout.setContentsMargins(18, 15, 18, 15)
-    layout.setSpacing(10)
+    # Roomier card padding; the flat style relies on space, not borders.
+    layout.setContentsMargins(24, 20, 24, 20)
+    layout.setSpacing(12)
     if title:
         heading = QLabel(title)
         heading.setObjectName("SectionTitle")

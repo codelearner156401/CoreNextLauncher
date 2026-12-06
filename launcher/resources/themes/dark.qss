@@ -888,3 +888,200 @@ QListWidget#SkinList {
 }
 QListWidget#SkinList::item { padding: 7px 9px; border-radius: 6px; }
 QListWidget#SkinList::item:selected { background: #1a2740; color: #eaf0fa; }
+
+/* ====================================================================
+   2.0 liquid glass — iOS / macOS vibrancy pass
+   ----------------------------------------------------------------
+   The panes themselves are painted in C++ (launcher/ui/glass.py) with a
+   real backdrop blur.  Everything below styles the controls that sit on
+   top of that glass: translucent fills, 1px white rims and no heavy
+   opaque slabs, so the blur stays visible through the whole surface.
+   ==================================================================== */
+
+/* ------------------------------------------------------------- inputs */
+QLineEdit,
+QComboBox,
+QPlainTextEdit,
+QTextEdit,
+QSpinBox {
+    background-color: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    border-radius: 10px;
+    padding: 9px 12px;
+    selection-background-color: rgba(120, 170, 255, 0.45);
+}
+
+QLineEdit:hover,
+QComboBox:hover,
+QSpinBox:hover {
+    background-color: rgba(255, 255, 255, 0.10);
+    border-color: rgba(255, 255, 255, 0.20);
+}
+
+QLineEdit:focus,
+QComboBox:focus,
+QSpinBox:focus {
+    background-color: rgba(255, 255, 255, 0.12);
+    border-color: rgba(130, 180, 255, 0.70);
+}
+
+QLineEdit#SearchBox {
+    background-color: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    padding: 8px 12px;
+}
+
+/* ------------------------------------------------------------ buttons */
+QPushButton {
+    background-color: rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 10px;
+    padding: 9px 18px;
+    color: #e8eef8;
+}
+
+QPushButton:hover {
+    background-color: rgba(255, 255, 255, 0.17);
+    border-color: rgba(255, 255, 255, 0.26);
+}
+
+QPushButton:pressed {
+    background-color: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.20);
+}
+
+QPushButton:disabled {
+    background-color: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.07);
+    color: rgba(230, 237, 246, 0.34);
+}
+
+/* Primary keeps the brand gradient but gains the glass rim. */
+QPushButton#Primary,
+QPushButton#Accent,
+QPushButton#LaunchButton {
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    color: #ffffff;
+}
+
+QPushButton#Primary:hover,
+QPushButton#Accent:hover,
+QPushButton#LaunchButton:hover {
+    border-color: rgba(255, 255, 255, 0.36);
+}
+
+/* Ghost buttons: rim only, no fill — reads as etched glass. */
+QPushButton#Ghost,
+QPushButton#DangerGhost {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+QPushButton#Ghost:hover {
+    background: rgba(255, 255, 255, 0.10);
+    border-color: rgba(255, 255, 255, 0.22);
+}
+
+/* --------------------------------------------------------------- tabs */
+QTabBar::tab {
+    background: transparent;
+    border-radius: 10px;
+    padding: 9px 20px;
+    margin-right: 6px;
+    color: rgba(200, 213, 230, 0.72);
+}
+
+QTabBar::tab:hover {
+    background: rgba(255, 255, 255, 0.07);
+    color: rgba(226, 236, 248, 0.95);
+}
+
+QTabBar::tab:selected {
+    background: rgba(255, 255, 255, 0.13);
+    color: #ffffff;
+}
+
+/* -------------------------------------------------------------- lists */
+QListWidget#VersionList::item:selected,
+QListWidget::item:selected {
+    background: rgba(120, 170, 255, 0.18);
+    border-radius: 10px;
+}
+
+QListWidget::item:hover,
+QListWidget#VersionList::item:hover {
+    background: rgba(255, 255, 255, 0.06);
+}
+
+QListView,
+QListWidget,
+QTableWidget,
+QTreeWidget {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 12px;
+    gridline-color: rgba(255, 255, 255, 0.06);
+}
+
+QHeaderView::section {
+    background: rgba(255, 255, 255, 0.06);
+    border: none;
+    border-right: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 8px 10px;
+    color: rgba(205, 218, 234, 0.85);
+}
+
+/* ---------------------------------------------------------- progress */
+QProgressBar {
+    background: rgba(255, 255, 255, 0.08);
+    border: none;
+    border-radius: 6px;
+}
+
+QProgressBar::chunk {
+    border-radius: 6px;
+}
+
+/* ---------------------------------------------------------- scrollbar */
+QScrollBar:vertical {
+    background: transparent;
+    width: 10px;
+    margin: 2px;
+}
+
+QScrollBar::handle:vertical {
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 5px;
+    min-height: 32px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: rgba(255, 255, 255, 0.26);
+}
+
+QScrollBar:horizontal {
+    background: transparent;
+    height: 10px;
+    margin: 2px;
+}
+
+QScrollBar::handle:horizontal {
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 5px;
+    min-width: 32px;
+}
+
+QScrollBar::handle:horizontal:hover {
+    background: rgba(255, 255, 255, 0.26);
+}
+
+QScrollBar::add-line,
+QScrollBar::sub-line,
+QScrollBar::add-page,
+QScrollBar::sub-page {
+    background: transparent;
+    border: none;
+    width: 0;
+    height: 0;
+}

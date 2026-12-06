@@ -262,7 +262,9 @@ class BackgroundWidget(QWidget):
             # A very light tint keeps text readable while the DWM acrylic
             # layer still lets desktop light through.
             tint = QColor(theme.colors(self._theme)["bg"])
-            tint.setAlpha(10)
+            # Enough tint to guarantee contrast on a bright wallpaper, while
+            # the DWM acrylic layer still lets the desktop show through.
+            tint.setAlpha(132)
             image.fill(tint)
         else:
             image.fill(QColor(theme.colors(self._theme)["bg"]))
@@ -525,8 +527,15 @@ class GlassFrame(QFrame):
             painter.setClipPath(path)
             painted_backdrop = provider.paint_backdrop(painter, self)
             if painted_backdrop:
-                tint = QColor(colours["card"])
-                alpha = self._tint_alpha or provider.panel_alpha()
+                if style == "liquid":
+                    # Dark-mode vibrancy: a smoked glass veil over the blurred
+                    # backdrop, plus a white sheen.  A white veil would wash
+                    # out text on bright wallpapers, so the base stays dark.
+                    tint = QColor(14, 20, 30)
+                    alpha = self._tint_alpha or 200
+                else:
+                    tint = QColor(colours["card"])
+                    alpha = self._tint_alpha or provider.panel_alpha()
                 if style == "frosted":
                     alpha = min(255, alpha + (20 if provider.system_blur else 45))
                 tint.setAlpha(alpha)
@@ -534,9 +543,8 @@ class GlassFrame(QFrame):
 
                 if style == "liquid":
                     sheen = QLinearGradient(rect.topLeft(), QPointF(rect.left(), rect.center().y()))
-                    sheen.setColorAt(
-                        0.0, QColor(255, 255, 255, 34 if provider._theme != "light" else 92)
-                    )
+                    sheen.setColorAt(0.0, QColor(255, 255, 255, 58))
+                    sheen.setColorAt(0.55, QColor(255, 255, 255, 12))
                     sheen.setColorAt(1.0, QColor(255, 255, 255, 0))
                     painter.fillPath(path, QBrush(sheen))
             painter.restore()
@@ -544,21 +552,38 @@ class GlassFrame(QFrame):
         if not painted_backdrop:
             painter.fillPath(path, QColor(colours["card"]))
 
-        border = QColor(colours["border_strong"] if glass else colours["border"])
-        if glass:
-            border.setAlpha(170 if provider._theme != "light" else 210)
+        if style == "liquid":
+            # Glass edge: a 1px translucent white rim that catches the light.
+            border = QColor(255, 255, 255, 74 if glass else 40)
+        else:
+            border = QColor(colours["border_strong"] if glass else colours["border"])
+            if glass:
+                border.setAlpha(170 if provider._theme != "light" else 210)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.setPen(QPen(border, 1.0))
         painter.drawPath(path)
 
         if glass and painted_backdrop and style == "liquid":
             highlight = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-            highlight.setColorAt(
-                0.0, QColor(255, 255, 255, 72 if provider._theme != "light" else 190)
-            )
-            highlight.setColorAt(0.22, QColor(255, 255, 255, 0))
+            highlight.setColorAt(0.0, QColor(255, 255, 255, 150))
+            highlight.setColorAt(0.18, QColor(255, 255, 255, 30))
+            highlight.setColorAt(0.45, QColor(255, 255, 255, 0))
             painter.setPen(QPen(QBrush(highlight), 1.0))
             painter.drawPath(path)
+
+            # Very soft inner shadow along the bottom edge gives the pane
+            # physical thickness without a visible drop shadow.
+            inner = QLinearGradient(rect.bottomLeft(), QPointF(rect.left(), rect.center().y()))
+            inner.setColorAt(0.0, QColor(0, 0, 0, 46))
+            inner.setColorAt(1.0, QColor(0, 0, 0, 0))
+            inner_path = QPainterPath()
+            inner_path.addRoundedRect(
+                rect.adjusted(1.0, 1.0, -1.0, -1.0),
+                max(0.0, self._radius - 1.0),
+                max(0.0, self._radius - 1.0),
+            )
+            painter.setPen(QPen(QBrush(inner), 1.0))
+            painter.drawPath(inner_path)
 
         if hover > 0.001:
             accent = QColor(colours["accent"])
@@ -584,12 +609,14 @@ class GlassFrame(QFrame):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.fillRect(rect, QColor(colours["card"]))
 
-        hovered = hover > 0.001
-        border = QColor(colours["accent2"] if hovered else colours["border"])
-        border.setAlpha(255)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(border, 1.0))
-        painter.drawRect(rect)
+        # No idle border: the flat style separates cards by whitespace alone.
+        # Hover still draws a hairline so the card reads as interactive.
+        if hover > 0.001:
+            border = QColor(colours["accent2"])
+            border.setAlpha(255)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(border, 1.0))
+            painter.drawRect(rect)
         painter.end()
 
 

@@ -1646,6 +1646,11 @@ class MainWindow(QMainWindow):
         self.backdrop.set_theme(base)
         apply_window_effects(self, base)
         blur_value = int(profile.get("blur", 26) or 0)
+        # Liquid glass leans on a much deeper blur than the slider's raw value
+        # so it reads as iOS/macOS vibrancy rather than a light frost.
+        effective_blur = blur_value
+        if style == "liquid" and glass:
+            effective_blur = int(round(blur_value * 1.8))
         acrylic_ok = apply_acrylic(
             self,
             system_blur,
@@ -1658,13 +1663,15 @@ class MainWindow(QMainWindow):
         self.backdrop.apply_settings(
             image_path=str(profile.get("background") or ""),
             glass=glass,
-            blur=int(profile.get("blur", 26) or 0),
+            blur=effective_blur,
             dim=int(profile.get("dim", 42) or 0),
             theme_key=base,
             system_blur=use_system_blur,
         )
         for frame in self.findChildren(GlassFrame):
             frame.update()
+        # Thin line icons belong to the flat HTML style only.
+        self.tabs.set_tab_icons(style == "html")
         launch_button = getattr(self, "launch_button", None)
         sync_flat = getattr(launch_button, "sync_flat_style", None)
         if callable(sync_flat):
