@@ -1649,7 +1649,7 @@ class SettingsPage(QWidget):
         row.addWidget(self.check_update_button)
         layout.addLayout(row)
 
-        description = QLabel("Minecraft 启动器 · Microsoft 正版登录 · C++ 内核驱动")
+        description = QLabel(f"v{APP_VERSION} 正式版 · Microsoft 正版登录 · C++ 内核驱动")
         description.setObjectName("Muted")
         description.setWordWrap(True)
         layout.addWidget(description)
