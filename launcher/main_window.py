@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 from . import APP_NAME, APP_VERSION, anim, dev_state
 from .account import clear_account, load_account, save_account
 from .config import AppConfig, save_config
-from .constants import DEFAULT_MS_CLIENT_ID
+from .constants import DEFAULT_MS_CLIENT_ID, UPDATE_FEED_URL
 from .core_client import CoreClient
 from .java import normalize_java_path
 from .paths import ensure_workspace, logs_dir, workspace_root, workspace_writable
@@ -43,7 +43,7 @@ from .services import (
     java_install,
     java_resolve,
     mod_preflight,
-    updater,
+    update_feed,
 )
 from .services import backup as backup_service
 from .services import crash as crash_service
@@ -166,7 +166,6 @@ class MainWindow(QMainWindow):
         self._launch_started_at = 0.0
         self._preparing = False
         self._pending_select = ""
-        self._update_checked = False
         self._appearance_save_timer = QTimer(self)
         self._appearance_save_timer.setSingleShot(True)
         self._appearance_save_timer.setInterval(450)
@@ -261,7 +260,6 @@ class MainWindow(QMainWindow):
                 "请把程序放到可写目录，或检查文件夹安全权限；否则配置、实例和下载会失败。",
             )
         QTimer.singleShot(150, self.refresh_versions)
-        QTimer.singleShot(2600, self._maybe_auto_check_update)
 
     # ------------------------------------------------------------------ UI
     def _build_header(self) -> QFrame:
@@ -407,6 +405,7 @@ class MainWindow(QMainWindow):
         self.settings_page.skin_requested.connect(self.open_skin_page)
         self.settings_page.kernel_recheck.connect(lambda: self._refresh_kernel(log=True))
         self.settings_page.check_update_requested.connect(lambda: self.check_updates())
+        self.settings_page.java_install_requested.connect(self._on_java_install_requested)
         self.install_page.log_requested.connect(self.log_page.log)
         self.install_page.install_requested.connect(self.start_install)
         self.toolbox_page.log_requested.connect(self.log_page.log)
@@ -972,6 +971,24 @@ class MainWindow(QMainWindow):
         self._install_java_async(major)
         return True
 
+    def _on_java_install_requested(self, major: int) -> None:
+        """Settings-page 一键安装 Java: download Temurin into runtime/."""
+        if self._preparing:
+            self.log_page.log("warn", "已有任务正在进行，请稍后再试。")
+            return
+        answer = QMessageBox.question(
+            self,
+            "一键安装 Java",
+            f"将从 Adoptium 下载 Temurin {major} 并解压到启动器的 runtime 目录，\n"
+            "安装完成后自动填入 Java 路径。是否继续？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.log_page.log("info", f"开始安装 Temurin {major}…")
+        self._install_java_async(major)
+
     def _install_java_async(self, major: int) -> None:
         self.tabs.setCurrentWidget(self.log_page)
         self.log_page.log("info", f"开始从 Adoptium 下载 Temurin {major}…")
@@ -1067,54 +1084,48 @@ class MainWindow(QMainWindow):
         self.refresh_versions()
 
     # -------------------------------------------------------------- updates
-    def _maybe_auto_check_update(self) -> None:
-        if self._update_checked:
-            return
-        self._update_checked = True
-        repo = str(getattr(self.config, "update_repo", "") or "")
-        if not repo or not getattr(self.config, "auto_update_check", True):
-            return
-        self.check_updates(silent=True)
-
     def check_updates(self, silent: bool = False) -> None:
-        repo = self.settings_page.values().get("update_repo", "")
-        if not repo:
-            if not silent:
-                QMessageBox.information(
-                    self,
-                    "未配置更新源",
-                    "请先在「设置 → 自动化」中填写发布 Release 的 GitHub 仓库（owner/repo）。",
-                )
-            return
-        self.settings_page.check_update_button.setEnabled(False)
-        if not silent:
-            self.log_page.log("info", f"正在检查更新：{repo}")
+        """Ask the release manifest whether a newer build exists."""
+        button = getattr(self.settings_page, "check_update_button", None)
+        if button is not None:
+            button.setEnabled(False)
+        self.settings_page.set_update_status("正在检查更新…")
+        self.log_page.log("info", f"正在检查更新：{UPDATE_FEED_URL}")
 
         def work(progress, cancelled):
-            return updater.check(repo, APP_VERSION)
+            return update_feed.check(APP_VERSION)
 
         start_task(
             self,
             work,
-            on_done=lambda info: self._on_update_checked(info, silent),
+            on_done=lambda release: self._on_update_checked(release, silent),
             on_failed=lambda message: self._on_update_check_failed(message, silent),
         )
 
-    def _on_update_checked(self, info, silent: bool) -> None:
-        self.settings_page.check_update_button.setEnabled(True)
-        if info is None:
+    def _on_update_checked(self, release, silent: bool) -> None:
+        button = getattr(self.settings_page, "check_update_button", None)
+        if button is not None:
+            button.setEnabled(True)
+        if release is None:
+            self.settings_page.set_update_status(f"已是最新版本 v{APP_VERSION}", level="ok")
             self.log_page.log("success", f"已是最新版本 {APP_VERSION}")
             if not silent:
                 QMessageBox.information(
-                    self, "已是最新版本", f"当前版本 {APP_VERSION} 已经是最新版。"
+                    self, "已是最新版本", f"当前版本 v{APP_VERSION} 已经是最新版。"
                 )
             return
-        self.log_page.log("info", f"发现新版本 {info.version}（当前 {APP_VERSION}）")
-        dialog = UpdateDialog(self, info, on_log=self.log_page.log)
+        self.settings_page.set_update_status(
+            f"发现新版本 v{release.version}", level="warn"
+        )
+        self.log_page.log("info", f"发现新版本 {release.version}（当前 {APP_VERSION}）")
+        dialog = UpdateDialog(self, release, on_log=self.log_page.log)
         self.run_dialog(dialog, "启动器更新")
 
     def _on_update_check_failed(self, message: str, silent: bool) -> None:
-        self.settings_page.check_update_button.setEnabled(True)
+        button = getattr(self.settings_page, "check_update_button", None)
+        if button is not None:
+            button.setEnabled(True)
+        self.settings_page.set_update_status(f"检查失败：{message}", level="error")
         self.log_page.log("warn", f"检查更新失败：{message}")
         if not silent:
             QMessageBox.warning(self, "检查更新失败", message)

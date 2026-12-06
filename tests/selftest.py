@@ -43,7 +43,7 @@ from launcher.services import (
     mods,
     screenshots,
     servers,
-    updater,
+    update_feed,
 )
 
 FAILURES: list[str] = []
@@ -137,14 +137,14 @@ def build_game_dir(root: Path) -> Path:
 # ----------------------------------------------------------------------- tests
 def test_config(root: Path) -> None:
     print("config")
-    config = AppConfig(update_repo="https://github.com/example/CoreNextLauncher/", backup_keep=99)
+    config = AppConfig(backup_keep=99, ai_model="  deepseek-chat  ")
     config.normalized()
-    check("repo normalised", config.update_repo == "example/CoreNextLauncher", config.update_repo)
     check("backup_keep clamped", config.backup_keep == 30, str(config.backup_keep))
+    check("ai_model trimmed", config.ai_model == "deepseek-chat", config.ai_model)
     path = root / "config.json"
     save_config(config, path)
     loaded = load_config(path)
-    check("config roundtrip", loaded.update_repo == "example/CoreNextLauncher")
+    check("config roundtrip", loaded.backup_keep == 30 and loaded.ai_model == "deepseek-chat")
     legacy = root / "legacy_config.json"
     legacy.write_text(
         json.dumps(
@@ -584,29 +584,53 @@ def test_servers() -> None:
     check("offline handled", not offline.online and offline.error)
 
 
-def test_updater() -> None:
-    print("updater")
-    check("version parse", updater.parse_version("v1.9.4") == (1, 9, 4))
-    check("newer detected", updater.is_newer("v1.10.0", "1.9.9"))
-    check("same not newer", not updater.is_newer("v1.9.4", APP_VERSION))
-    check("older not newer", not updater.is_newer("v1.0.0", APP_VERSION))
-    asset = updater._pick_asset(
-        [
-            {"name": "CoreNextLauncher-arm64.exe", "browser_download_url": "https://x/arm64"},
-            {"name": "CoreNextLauncher.exe", "browser_download_url": "https://x/x64", "size": 42},
-            {"name": "CoreNextLauncher.exe.blockmap", "browser_download_url": "https://x/bm"},
-        ]
+def test_update_feed() -> None:
+    print("update feed")
+    check("version parse", update_feed.parse_version("v1.9.4") == (1, 9, 4))
+    check("newer detected", update_feed.is_newer("v1.10.0", "1.9.9"))
+    check("same not newer", not update_feed.is_newer("v1.9.4", "1.9.4"))
+    check("older not newer", not update_feed.is_newer("v1.0.0", APP_VERSION))
+    check("current not newer", not update_feed.is_newer(APP_VERSION, APP_VERSION))
+
+    # Flat manifest (the shape the release server returns today).
+    flat = update_feed.parse_manifest(
+        {
+            "version": "2.0.11",
+            "changelog": "修复若干问题",
+            "download_url": "https://x/app.zip",
+            "published_at": "2026-12-01",
+        }
     )
-    check("asset prefers portable exe", asset is not None and asset.name == "CoreNextLauncher.exe")
-    check("asset size kept", asset is not None and asset.size == 42)
-    with tempfile.TemporaryDirectory() as temp:
-        bat, script = updater.build_update_command(
-            Path(temp) / "new.exe", Path(temp) / "CoreNextLauncher.exe", pid=4242
-        )
-        check("bat written", bat.is_file())
-        check("bat waits for pid", "PID=4242" in script)
-        check("bat restarts target", 'start "" "%TARGET%"' in script)
-        bat.unlink()
+    check("flat version", flat.version == "2.0.11", flat.version)
+    check("flat changelog", flat.changelog == "修复若干问题")
+    check("flat download", flat.download_url == "https://x/app.zip")
+    check("flat newer", update_feed.is_newer(flat.version, APP_VERSION))
+
+    # Nested + aliased manifest must parse to the same thing.
+    nested = update_feed.parse_manifest(
+        {"data": {"tag_name": "v2.0.11", "body": "A\nB", "url": "https://y/app.zip"}}
+    )
+    check("nested version", nested.version == "2.0.11", nested.version)
+    check("nested changelog", nested.changelog == "A\nB")
+    check("nested download", nested.download_url == "https://y/app.zip")
+
+    # Asset-only manifest.
+    asset_only = update_feed.parse_manifest(
+        {
+            "latest_version": "2.0.12",
+            "assets": [{"browser_download_url": "https://z/app.zip"}],
+        }
+    )
+    check("asset version", asset_only.version == "2.0.12")
+    check("asset download", asset_only.download_url == "https://z/app.zip")
+
+    # A manifest without a version is an error, not a silent "up to date".
+    try:
+        update_feed.parse_manifest({"changelog": "x"})
+    except update_feed.UpdateFeedError:
+        check("missing version rejected", True)
+    else:
+        check("missing version rejected", False)
 
 
 def test_java_scan() -> None:
@@ -844,7 +868,7 @@ def main() -> int:
         test_screenshots(game)
         test_modpack(root)
         test_servers()
-        test_updater()
+        test_update_feed()
         test_java_scan()
         test_ui(root)
     print()

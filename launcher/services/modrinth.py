@@ -8,6 +8,7 @@ build.
 
 from __future__ import annotations
 
+import json as _json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -185,6 +186,83 @@ def download_update(
         except OSError:
             pass
     return target
+
+
+@dataclass
+class SearchHit:
+    """One row of a Modrinth search result."""
+
+    project_id: str
+    slug: str
+    title: str
+    description: str
+    author: str
+    downloads: int
+    follows: int
+    icon_url: str
+    categories: list[str] = field(default_factory=list)
+
+    @property
+    def url(self) -> str:
+        return f"https://modrinth.com/mod/{self.slug or self.project_id}"
+
+
+def search(
+    query: str = "",
+    game_version: str = "",
+    loader: str = "",
+    *,
+    limit: int = 20,
+    offset: int = 0,
+    sort: str = "relevance",
+) -> tuple[list[SearchHit], int]:
+    """Search Modrinth mods filtered by Minecraft version and mod loader.
+
+    Returns ``(hits, total)``; ``total`` is Modrinth's match count so the UI can
+    tell "no results" apart from "this is all of them".
+    """
+    facets: list[list[str]] = [["project_type:mod"]]
+    if game_version:
+        facets.append([f"versions:{game_version}"])
+    if loader:
+        facets.append([f"categories:{loader.lower()}"])
+
+    query_string = net.query(
+        {
+            "query": query.strip(),
+            "limit": max(1, min(100, int(limit))),
+            "offset": max(0, int(offset)),
+            "index": sort,
+            "facets": _json.dumps(facets, ensure_ascii=False),
+        }
+    )
+    payload = net.get_json(f"{MODRINTH_API}/search?{query_string}")
+    if not isinstance(payload, dict):
+        return [], 0
+
+    hits: list[SearchHit] = []
+    for item in payload.get("hits") or []:
+        if not isinstance(item, dict):
+            continue
+        project_id = str(item.get("project_id") or "")
+        slug = str(item.get("slug") or "")
+        if not (project_id or slug):
+            continue
+        hits.append(
+            SearchHit(
+                project_id=project_id,
+                slug=slug,
+                title=str(item.get("title") or slug or project_id),
+                description=str(item.get("description") or ""),
+                author=str(item.get("author") or ""),
+                downloads=int(item.get("downloads") or 0),
+                follows=int(item.get("follows") or 0),
+                icon_url=str(item.get("icon_url") or ""),
+                categories=[str(c) for c in (item.get("categories") or [])],
+            )
+        )
+    total = int(payload.get("total_hits") or len(hits))
+    return hits, total
 
 
 def version_for_project(

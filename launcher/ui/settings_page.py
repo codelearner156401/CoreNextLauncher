@@ -105,6 +105,7 @@ class SettingsPage(QWidget):
     skin_requested = Signal()
     multiplayer_requested = Signal()
     check_update_requested = Signal()
+    java_install_requested = Signal(int)
     log_requested = Signal(str, str)
 
     def __init__(self, config, parent=None) -> None:
@@ -262,6 +263,35 @@ class SettingsPage(QWidget):
         self.java_status.setObjectName("Hint")
         self.java_status.setWordWrap(True)
         layout.addWidget(self.java_status)
+
+        # One-click runtime: download Temurin from Adoptium into kernel/runtime.
+        java_auto = QHBoxLayout()
+        java_auto.setSpacing(8)
+        java_auto.addWidget(_field("自动配置"))
+        self.java_major_combo = QComboBox()
+        for major in (8, 17, 21, 25):
+            self.java_major_combo.addItem(f"Java {major}", major)
+        self.java_major_combo.setCurrentIndex(self.java_major_combo.findData(21))
+        self.java_major_combo.setFixedWidth(110)
+        self.java_major_combo.setToolTip("选择要安装的 Temurin 主版本")
+        java_auto.addWidget(self.java_major_combo)
+
+        self.java_install_button = QPushButton("一键安装 Java")
+        self.java_install_button.setObjectName("Primary")
+        self.java_install_button.setToolTip(
+            "从 Adoptium 下载 Temurin 运行时，解压到启动器的 runtime 目录并自动填入 Java 路径"
+        )
+        self.java_install_button.clicked.connect(
+            lambda: self.java_install_requested.emit(
+                int(self.java_major_combo.currentData() or 21)
+            )
+        )
+        java_auto.addWidget(self.java_install_button)
+        java_auto.addStretch(1)
+        java_auto_hint = QLabel("从 Adoptium 下载并解压到 runtime，无需自备 JDK")
+        java_auto_hint.setObjectName("Hint")
+        java_auto.addWidget(java_auto_hint)
+        layout.addLayout(java_auto)
 
         self.max_mem_combo = self._make_memory_combo()
         form.addRow(_field("最大内存 (Xmx)"), self.max_mem_combo)
@@ -598,7 +628,7 @@ class SettingsPage(QWidget):
 
         if not installs:
             self.java_status.setText(
-                "没有检测到本机 Java。可在「百宝箱 → 优化」里一键下载安装 Temurin。"
+                "没有检测到本机 Java。可点击上方「一键安装 Java」下载 Temurin 到 runtime 目录。"
             )
         else:
             best = java_scan.best_install(installs)
@@ -1405,7 +1435,7 @@ class SettingsPage(QWidget):
     def _build_automation_card(self) -> QFrame:
         card, layout = _card(
             "自动化",
-            "启动前静默备份存档；从 GitHub Releases 检查启动器更新。",
+            "启动前静默备份存档；启动器更新已移到「关于」页面手动检查。",
         )
         backup_row = QHBoxLayout()
         backup_row.setSpacing(10)
@@ -1422,29 +1452,9 @@ class SettingsPage(QWidget):
         backup_row.addStretch(1)
         layout.addLayout(backup_row)
 
-        update_row = QHBoxLayout()
-        update_row.setSpacing(10)
-        update_row.addWidget(_field("更新仓库"))
-        self.update_repo_edit = QLineEdit()
-        self.update_repo_edit.setPlaceholderText("owner/repo，例如 Notch/CoreNextLauncher")
-        self.update_repo_edit.setToolTip(
-            "填写发布 Release 的 GitHub 仓库（owner/repo）。\n"
-            "Release 中需要附带一个 .exe 文件用于自动更新。"
-        )
-        update_row.addWidget(self.update_repo_edit, 1)
-        self.check_update_button = QPushButton("检查更新")
-        self.check_update_button.setObjectName("Primary")
-        self.check_update_button.clicked.connect(self.check_update_requested.emit)
-        update_row.addWidget(self.check_update_button)
-        layout.addLayout(update_row)
-
-        self.auto_update_check = QCheckBox("启动时静默检查更新（发现新版本才提示）")
-        self.auto_update_check.setChecked(True)
-        layout.addWidget(self.auto_update_check)
-
         hint = QLabel(
-            "更新通过 GitHub API 比对版本号；下载新 exe 后由 .bat 脚本在本程序退出后替换并重启。"
-            "源码运行时只提示，不会替换文件。"
+            "更新检查已改到「关于」页面：请求项目更新服务器比对版本号，"
+            "有新版本时展示更新日志并跳转到下载页。"
         )
         hint.setObjectName("Hint")
         hint.setWordWrap(True)
@@ -1626,14 +1636,61 @@ class SettingsPage(QWidget):
         name = QLabel(APP_NAME)
         name.setObjectName("SectionTitle")
         row.addWidget(name)
+
+        version_badge = QLabel(f"v{APP_VERSION}")
+        version_badge.setObjectName("Badge")
+        row.addWidget(version_badge)
         row.addStretch(1)
+
+        self.check_update_button = QPushButton("检查更新")
+        self.check_update_button.setObjectName("Primary")
+        self.check_update_button.setToolTip("请求更新服务器，比对当前版本号")
+        self.check_update_button.clicked.connect(self.check_update_requested.emit)
+        row.addWidget(self.check_update_button)
         layout.addLayout(row)
 
         description = QLabel("Minecraft 启动器 · Microsoft 正版登录 · C++ 内核驱动")
         description.setObjectName("Muted")
         description.setWordWrap(True)
         layout.addWidget(description)
+
+        self.update_status = QLabel("")
+        self.update_status.setObjectName("Hint")
+        self.update_status.setWordWrap(True)
+        self.update_status.setVisible(False)
+        layout.addWidget(self.update_status)
+
+        legal = QLabel()
+        legal.setObjectName("Hint")
+        legal.setTextFormat(Qt.TextFormat.RichText)
+        legal.setWordWrap(True)
+        legal.setText(
+            '本项目与 Mojang Studios / Microsoft 无关联，不分发游戏本体。'
+            '<a href="disclaimer">免责声明</a> · '
+            '<a href="third-party">第三方许可</a>'
+        )
+        legal.setOpenExternalLinks(False)
+        legal.linkActivated.connect(self._open_legal_document)
+        layout.addWidget(legal)
         return card
+
+    def set_update_status(self, text: str, *, level: str = "hint") -> None:
+        """Show the outcome of a manual update check under the About card."""
+        if not hasattr(self, "update_status"):
+            return
+        self.update_status.setText(text)
+        self.update_status.setProperty("level", level)
+        self.update_status.setVisible(bool(text))
+        _repolish(self.update_status)
+
+    def _open_legal_document(self, link: str) -> None:
+        root = Path(__file__).resolve().parents[2]
+        name = "DISCLAIMER.md" if link == "disclaimer" else "THIRD_PARTY_NOTICES.md"
+        target = root / name
+        if not target.is_file():
+            self.log_requested.emit("warn", f"未找到 {name}：{target}")
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
 
     def _on_version_clicked(self) -> None:
         if self._dev_unlocked:
@@ -1870,8 +1927,6 @@ class SettingsPage(QWidget):
             ),
             "auto_backup": self.auto_backup_check.isChecked(),
             "backup_keep": self.backup_keep_spin.value(),
-            "update_repo": self.update_repo_edit.text().strip(),
-            "auto_update_check": self.auto_update_check.isChecked(),
             "ai_model": self.ai_model_combo.currentText().strip() or "deepseek-chat",
             "jvm_preset": self.jvm_preset_combo.currentData() or "auto",
             "jvm_args": self._effective_jvm_args(),
@@ -1925,10 +1980,6 @@ class SettingsPage(QWidget):
                 self._update_animation_speed_label()
             self.auto_backup_check.setChecked(bool(getattr(config, "auto_backup", True)))
             self.backup_keep_spin.setValue(int(getattr(config, "backup_keep", 5) or 5))
-            self.update_repo_edit.setText(str(getattr(config, "update_repo", "") or ""))
-            self.auto_update_check.setChecked(
-                bool(getattr(config, "auto_update_check", True))
-            )
             model = str(getattr(config, "ai_model", "deepseek-chat") or "deepseek-chat")
             index = self.ai_model_combo.findText(model)
             if index < 0:

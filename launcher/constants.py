@@ -8,9 +8,8 @@ own Azure application registration in launcher_config.json
 
 APP_NAME = "CoreNextLauncher"
 # Single source of truth for the version shown in the UI, the log export and
-# the update check.  Keep the numeric part first: updater.parse_version reads
-# only "2.0.0" and ignores the "-Beta" label.
-APP_VERSION = "2.0.0-Beta"
+# the online update check.
+APP_VERSION = "2.0.10"
 APP_VERSION_LABEL = f"v{APP_VERSION}"
 
 DEFAULT_MS_CLIENT_ID = "c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb"
@@ -34,6 +33,6 @@ DEEPSEEK_API = "https://api.deepseek.com"
 DEFAULT_AI_MODEL = "deepseek-chat"
 DEFAULT_AI_ENDPOINT = DEEPSEEK_API + "/chat/completions"
 
-# Optional: "owner/repo" of the GitHub repository that publishes releases.
-# When empty the launcher shows how to configure it instead of polling.
-DEFAULT_UPDATE_REPO = "Codelearner156401/CoreNextLauncher"
+# Online update manifest.  One JSON document describing the newest build:
+# version, changelog and download link (see services/update_feed.py).
+UPDATE_FEED_URL = "https://software.corenextlauncher.ccwu.cc"

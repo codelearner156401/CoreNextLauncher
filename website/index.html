@@ -277,10 +277,23 @@
 
   .disclaimer {
     margin: 22px auto 0;
-    max-width: 460px;
+    max-width: 560px;
     font-size: 12px;
-    line-height: 1.7;
+    line-height: 1.75;
     color: var(--faint);
+  }
+
+  .disclaimer p {
+    margin: 0 0 6px;
+  }
+
+  .disclaimer p:last-child {
+    margin-bottom: 0;
+  }
+
+  .disclaimer strong {
+    color: var(--muted);
+    font-weight: 600;
   }
 
   /* --------------------------------------------------------- responsive */
@@ -441,9 +454,20 @@
           rel="noopener noreferrer"
         >B站宣传片</a>
       </nav>
-      <p class="disclaimer">
-        本项目完全开源，与 Mojang 无关，请支持正版。
-      </p>
+      <div class="disclaimer">
+        <p>
+          本项目为独立、非官方项目，与 <strong>Mojang Studios / Microsoft</strong>
+          无任何关联，未获其授权或认可。
+        </p>
+        <p>
+          本项目<strong>不提供、不分发</strong>任何受版权保护的 Minecraft
+          游戏本体文件；游戏文件均需用户通过合法渠道获取。
+        </p>
+        <p>
+          软件按“现状”提供，开发者不对账号封禁、存档丢失等承担任何连带责任。
+          本项目仅供学习和交流使用，请支持正版游戏。
+        </p>
+      </div>
     </div>
   </footer>
 

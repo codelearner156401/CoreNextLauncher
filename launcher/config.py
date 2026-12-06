@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from . import anim
-from .constants import DEFAULT_AI_MODEL, DEFAULT_MS_CLIENT_ID, DEFAULT_UPDATE_REPO
+from .constants import DEFAULT_AI_MODEL, DEFAULT_MS_CLIENT_ID
 from .paths import app_root, data_dir, default_instance_dir
 from .services.jvm import PRESET_LABELS, sanitize_args
 
@@ -131,8 +131,6 @@ class AppConfig:
     auto_backup: bool = True
     backup_keep: int = 5
     auto_java_install: bool = True
-    update_repo: str = DEFAULT_UPDATE_REPO
-    auto_update_check: bool = True
     ai_model: str = DEFAULT_AI_MODEL
     # --- JVM -----------------------------------------------------------
     jvm_preset: str = "auto"
@@ -163,14 +161,10 @@ class AppConfig:
         self.glass_enabled = bool(self.glass_enabled)
         self.auto_backup = bool(self.auto_backup)
         self.auto_java_install = bool(self.auto_java_install)
-        self.auto_update_check = bool(self.auto_update_check)
         try:
             self.backup_keep = max(1, min(30, int(self.backup_keep)))
         except (TypeError, ValueError):
             self.backup_keep = 5
-        if not isinstance(self.update_repo, str) or not self.update_repo.strip():
-            self.update_repo = DEFAULT_UPDATE_REPO
-        self.update_repo = self.update_repo.strip().removeprefix("https://github.com/").strip("/")
         if not isinstance(self.ai_model, str) or not self.ai_model.strip():
             self.ai_model = DEFAULT_AI_MODEL
         self.ai_model = self.ai_model.strip()

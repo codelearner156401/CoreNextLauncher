@@ -16,6 +16,7 @@ from ..widgets import install_tab_transition
 from .diagnose_tab import DiagnoseTab
 from .download_tab import DownloadTab
 from .modpack_tab import ModpackImportDialog, ModpackTab
+from .modrinth_tab import ModrinthTab
 from .mods_tab import ModsTab
 from .optimize_tab import OptimizeTab
 from .screenshots_tab import ScreenshotsTab
@@ -71,6 +72,7 @@ class ToolboxPage(QWidget):
         self.tabs.setObjectName("ToolTabs")
         self.shortcuts_tab = ShortcutsTab()
         self.mods_tab = ModsTab()
+        self.modrinth_tab = ModrinthTab()
         self.diagnose_tab = DiagnoseTab()
         self.modpack_tab = ModpackTab()
         self.servers_tab = ServersTab()
@@ -81,6 +83,7 @@ class ToolboxPage(QWidget):
         for widget, label in (
             (self.shortcuts_tab, "目录与备份"),
             (self.mods_tab, "Mod 管理"),
+            (self.modrinth_tab, "模组中心"),
             (self.diagnose_tab, "崩溃诊断"),
             (self.modpack_tab, "整合包"),
             (self.servers_tab, "服务器"),
@@ -96,6 +99,7 @@ class ToolboxPage(QWidget):
         for tab in (
             self.shortcuts_tab,
             self.mods_tab,
+            self.modrinth_tab,
             self.diagnose_tab,
             self.modpack_tab,
             self.servers_tab,
@@ -126,6 +130,7 @@ class ToolboxPage(QWidget):
         for tab in (
             self.shortcuts_tab,
             self.mods_tab,
+            self.modrinth_tab,
             self.diagnose_tab,
             self.modpack_tab,
             self.servers_tab,

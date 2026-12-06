@@ -17,6 +17,9 @@ _datas = [("launcher/resources", "launcher/resources")]
 _datas += _entries("tools/easytier", "tools/easytier")
 _datas += _entries("licenses", "licenses")
 _datas += _entries("THIRD_PARTY_NOTICES.md", ".")
+# The 关于 page links to these, so they must exist next to the executable.
+_datas += _entries("DISCLAIMER.md", ".")
+_datas += _entries("LICENSE", ".")
 
 a = Analysis(
     ['main.py'],
