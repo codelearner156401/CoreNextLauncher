@@ -3,6 +3,7 @@
 #include <sstream>
 #include <exception>
 #include <filesystem>
+#include <functional>
 #include <curl/curl.h>
 #include "json.hpp"
 #include "common.hpp"
@@ -11,12 +12,14 @@
 #include "crash.hpp"
 #include "install.hpp"
 #include "http.hpp"
+#include "cnl_guard.hpp"
 
 using json = nlohmann::json;
 namespace fs = std::filesystem;
 
 int main(int argc, char** argv) {
     curl_global_init(CURL_GLOBAL_DEFAULT);
+    cnl_guard::WsaInit wsa;
     try {
         if (argc < 2) return 1;
         std::string cmd = argv[1];
@@ -58,8 +61,72 @@ int main(int argc, char** argv) {
             if (input.contains("game_dir") && input["game_dir"].is_string()) {
                 game_dir = input["game_dir"].get<std::string>();
             }
-            auto argv_list = build_launch_command(vjson, mc_dir, vid, input["account"], input.value("java_path", "java"), input.value("max_mem", "auto"), input.value("min_mem", "auto"), true, input.value("offline_mode", false), extra_args, jvm_args, game_dir);
-            int code = spawn_and_wait(argv_list, game_dir.empty() ? mc_dir : game_dir);
+            const std::string max_mem = input.value("max_mem", "auto");
+
+            // v2.0.11 模块四: 动态 UDP 端口 + 16 位 Token + 内存监控 + 死亡监听。
+            // optimize 端口交给 Java Mod 监听, death 端口 C++ 自己保留 socket。
+            cnl_guard::GuardContext guard;
+            guard.token = cnl_guard::random_token();
+            guard.death_fd = cnl_guard::bind_ephemeral_udp(guard.death_port);
+            {
+                uint16_t optimize_port = 0;
+                cnl_guard::socket_handle probe =
+                    cnl_guard::bind_ephemeral_udp(optimize_port);
+                guard.optimize_port = optimize_port;
+                cnl_guard::close_socket(probe);
+            }
+            // 内存上限: 显式 Xmx 的 90%; "自动" 则按内核默认 Xmx 计算。
+            long long xmx_mb = 0;
+            if (!memory_is_auto(max_mem) && parse_memory_mb(max_mem, xmx_mb)) {
+                // 已解析出显式 Xmx。
+            } else {
+                const long long total = total_physical_mem_mb();
+                xmx_mb = std::min<long long>(8192, std::max<long long>(1024, total / 2));
+            }
+            if (xmx_mb < 256) xmx_mb = 256;
+            guard.mem_limit_bytes =
+                static_cast<size_t>(xmx_mb) * 9 / 10 * (1024 * 1024);
+
+            std::vector<std::string> guard_props;
+            if (guard.death_fd >= 0 && guard.optimize_port != 0) {
+                guard_props.push_back(
+                    "-Dcnl_port=" + std::to_string(guard.optimize_port));
+                guard_props.push_back(
+                    "-Dcnl_death_port=" + std::to_string(guard.death_port));
+                guard_props.push_back("-Dcnl_token=" + guard.token);
+            }
+
+            auto argv_list = build_launch_command(
+                vjson, mc_dir, vid, input["account"],
+                input.value("java_path", "java"), max_mem,
+                input.value("min_mem", "auto"), true,
+                input.value("offline_mode", false), extra_args, jvm_args,
+                game_dir, guard_props);
+
+            std::function<void(void*)> on_started = [&](void* raw) {
+#ifdef _WIN32
+                if (raw == nullptr || guard.death_fd < 0) return;
+                auto* pi = static_cast<PROCESS_INFORMATION*>(raw);
+                guard.spawned_pid = pi->dwProcessId;
+                // v2.0.11 补充: 游戏提权 HIGH (JVM 子进程自动继承优先级)。
+                // 失败静默忽略: 优先级只是体验优化, 绝不能成为启动障碍。
+                SetPriorityClass(pi->hProcess, HIGH_PRIORITY_CLASS);
+                guard.job.attach(pi->dwProcessId);
+                cnl_guard::start(&guard);
+                event::emit({
+                    {"type", "cnl_guard"},
+                    {"optimize_port", guard.optimize_port},
+                    {"death_port", guard.death_port},
+                    {"mem_limit_mb", guard.mem_limit_bytes / (1024 * 1024)},
+                });
+#else
+                (void)raw;
+#endif
+            };
+
+            const fs::path cwd = game_dir.empty() ? mc_dir : game_dir;
+            const int code = spawn_and_wait(argv_list, cwd, on_started);
+            cnl_guard::stop(&guard);
             event::done({{"exit_code", code}});
         } else if (cmd == "install") {
             fs::path mc_dir = input["mc_dir"].get<std::string>();

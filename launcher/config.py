@@ -139,6 +139,14 @@ class AppConfig:
     # Shared rendezvous nodes, one per line (or comma separated). An empty
     # value means "use the built-in default nodes".
     mp_peer_nodes: str = ""
+    # --- v2.0.11 process guard ------------------------------------------
+    # 游戏运行时挂起用户勾选的高占用后台程序, 退出时解冻。
+    freeze_background: bool = False
+    freeze_targets: str = ""  # 逗号/空格分隔的进程名, 如 "chrome.exe, QQ.exe"
+    # --- v2.0.11 互联 Mod (CNL Sentinel) ---------------------------------
+    # 首次启动会询问是否安装; 之后可在 设置 → 互联 Mod 中随时开启/关闭。
+    interlink_mod: bool = False
+    interlink_asked: bool = False
     # --- legal ---------------------------------------------------------
     # The first-launch gate: False until the user accepts the EULA/disclaimer.
     eula_accepted: bool = False
@@ -179,6 +187,13 @@ class AppConfig:
         nodes = getattr(self, "mp_peer_nodes", "")
         # Tolerate hand-edited/legacy files: only text can be a node list.
         self.mp_peer_nodes = nodes.strip() if isinstance(nodes, str) else ""
+        # v2.0.11 后台冻结开关: 容错手改的配置文件。
+        self.freeze_background = getattr(self, "freeze_background", False) is True
+        raw_targets = getattr(self, "freeze_targets", "")
+        self.freeze_targets = raw_targets.strip() if isinstance(raw_targets, str) else ""
+        # v2.0.11 互联 Mod: 开关与首次询问标记都要容错。
+        self.interlink_mod = getattr(self, "interlink_mod", False) is True
+        self.interlink_asked = getattr(self, "interlink_asked", False) is True
 
         # --- v1.8 three UI styles with independent profiles ----------------
         self.animation_speed = anim.clamp(getattr(self, "animation_speed", 1.0))

@@ -1,0 +1,4 @@
+{
+  "mod.cnl_sentinel.name": "CNL 哨兵",
+  "mod.cnl_sentinel.description": "为 CoreNext 启动器提供极限模式死亡监测与内存优化桥接。"
+}

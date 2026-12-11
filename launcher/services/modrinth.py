@@ -20,6 +20,57 @@ from .util import human_size
 ProgressCallback = Callable[[int, int], None]
 
 
+def _download_with_fallback(
+    url: str,
+    target: Path,
+    *,
+    expected_sha1: str | None,
+    expected_size: int | None,
+    progress: ProgressCallback | None,
+    cancel: Callable[[], bool] | None,
+    timeout: float,
+) -> Path:
+    """下载 Modrinth 文件；超时/失败后用 ghproxy 类加速站重试。
+
+    顺序：原始 URL（timeout 秒）→ 每个 ghproxy 前缀各一次。任一成功即止；
+    全部失败时抛出最后一个错误，UI 据此显示网络异常提示。
+    """
+    candidates = [url] + [_ghproxy_url(url, prefix) for prefix in GHPROXY_PREFIXES]
+    last_error: Exception | None = None
+    for candidate in candidates:
+        try:
+            return net.download(
+                candidate,
+                target,
+                expected_sha1=expected_sha1,
+                expected_size=expected_size,
+                progress=progress,
+                cancel=cancel,
+                timeout=timeout,
+            )
+        except net.NetworkError as exc:
+            last_error = exc
+    assert last_error is not None
+    raise net.NetworkError(
+        f"网络异常：Modrinth 直连与 ghproxy 加速站均下载失败（{last_error}）"
+    ) from last_error
+
+# v2.0.11: Modrinth API 全链路 10s 超时，避免弱网/被墙时 GUI 长时间无响应。
+MODRINTH_TIMEOUT = 10.0
+# 超时后重试的 ghproxy 类加速前缀（顺序尝试）。首选项 ghproxy.com，
+# 其后是常见社区镜像；全部失败时把最后一个错误原样抛给 UI。
+GHPROXY_PREFIXES: tuple[str, ...] = (
+    "https://ghproxy.com/",
+    "https://mirror.ghproxy.com/",
+    "https://ghfast.top/",
+)
+
+
+def _ghproxy_url(url: str, prefix: str) -> str:
+    """Wrap *url* behind one ghproxy-style accelerating prefix."""
+    return prefix.rstrip("/") + "/" + url
+
+
 @dataclass
 class ModUpdate:
     jar: Path
@@ -53,7 +104,9 @@ def lookup_files(hashes: list[str]) -> dict[str, dict]:
     for start in range(0, len(hashes), 100):
         chunk = hashes[start : start + 100]
         payload = net.post_json(
-            f"{MODRINTH_API}/version_files", {"hashes": chunk, "algorithm": "sha1"}
+            f"{MODRINTH_API}/version_files",
+            {"hashes": chunk, "algorithm": "sha1"},
+            timeout=MODRINTH_TIMEOUT,
         )
         if isinstance(payload, dict):
             result.update(payload)
@@ -67,7 +120,7 @@ def fetch_projects(project_ids: list[str]) -> dict[str, dict]:
     import json as _json
 
     query = net.query({"ids": _json.dumps(unique)})
-    data = net.get_json(f"{MODRINTH_API}/projects?{query}")
+    data = net.get_json(f"{MODRINTH_API}/projects?{query}", timeout=MODRINTH_TIMEOUT)
     projects: dict[str, dict] = {}
     if isinstance(data, list):
         for item in data:
@@ -106,7 +159,9 @@ def check_updates(
         filters["loaders"] = [loader]
     if game_version:
         filters["game_versions"] = [game_version]
-    latest = net.post_json(f"{MODRINTH_API}/version_files/update", filters)
+    latest = net.post_json(
+        f"{MODRINTH_API}/version_files/update", filters, timeout=MODRINTH_TIMEOUT
+    )
     if not isinstance(latest, dict):
         return []
 
@@ -169,13 +224,14 @@ def download_update(
     while target.exists() and target.resolve() != update.jar.resolve():
         target = folder / f"{Path(update.filename).stem}_{counter}{Path(update.filename).suffix}"
         counter += 1
-    net.download(
+    _download_with_fallback(
         update.download_url,
         target,
         expected_sha1=update.sha1 or None,
         expected_size=update.size or None,
         progress=progress,
         cancel=cancel,
+        timeout=MODRINTH_TIMEOUT,
     )
     if update.jar.is_file() and update.jar.resolve() != target.resolve():
         backup = update.jar.with_name(update.jar.name + ".old")
@@ -236,7 +292,7 @@ def search(
             "facets": _json.dumps(facets, ensure_ascii=False),
         }
     )
-    payload = net.get_json(f"{MODRINTH_API}/search?{query_string}")
+    payload = net.get_json(f"{MODRINTH_API}/search?{query_string}", timeout=MODRINTH_TIMEOUT)
     if not isinstance(payload, dict):
         return [], 0
 
@@ -280,7 +336,10 @@ def version_for_project(
             "game_versions": _json.dumps([game_version]) if game_version else None,
         }
     )
-    data = net.get_json(f"{MODRINTH_API}/project/{slug_or_id}/version?{query}")
+    data = net.get_json(
+        f"{MODRINTH_API}/project/{slug_or_id}/version?{query}",
+        timeout=MODRINTH_TIMEOUT,
+    )
     if not isinstance(data, list):
         return None
     for version in data:
@@ -311,12 +370,14 @@ def install_project(
         )
     file_info = _primary_file(version)
     target = Path(mods_dir) / str(file_info.get("filename") or f"{slug_or_id}.jar")
-    net.download(
+    _download_with_fallback(
         str(file_info["url"]),
         target,
         expected_sha1=str((file_info.get("hashes") or {}).get("sha1") or "") or None,
         expected_size=int(file_info.get("size") or 0) or None,
         progress=progress,
+        cancel=None,
+        timeout=MODRINTH_TIMEOUT,
     )
     return target
 

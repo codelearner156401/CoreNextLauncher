@@ -12,6 +12,25 @@ from PySide6.QtWidgets import QWidget
 
 _ACTIVE: set[Task] = set()
 
+# v2.0.11 并发幽灵 Bug: 下载类任务运行时，注册一个全局 lock 回调，让主窗口
+# 禁用所有 Tab 切换与下载按钮，任务结束再恢复。回调由 MainWindow 注册一次，
+# 用引用计数支持多个任务重叠，先完成后恢复。
+_BUSY_HOOK: Callable[[bool], None] | None = None
+_BUSY_COUNT = 0
+
+
+def register_busy_hook(hook: Callable[[bool], None] | None) -> None:
+    """Register (or clear) the single lock callback, e.g. from MainWindow."""
+    global _BUSY_HOOK, _BUSY_COUNT
+    _BUSY_HOOK = hook
+    if hook is None:
+        _BUSY_COUNT = 0
+
+
+def busy_tasks() -> int:
+    """How many download-locked tasks are still running (diagnostics)."""
+    return _BUSY_COUNT
+
 
 class Task(QThread):
     """Run a blocking function with progress callbacks off the GUI thread.
@@ -53,8 +72,13 @@ def start_task(
     on_done: Callable[[Any], None] | None = None,
     on_failed: Callable[[str], None] | None = None,
     on_progress: Callable[[str, int, int], None] | None = None,
+    busy: bool = False,
 ) -> Task:
-    """Start *function* in a ``Task`` kept alive by *owner* until it ends."""
+    """Start *function* in a ``Task`` kept alive by *owner* until it ends.
+
+    ``busy=True`` marks a download/install task: the registered busy hook runs
+    while it is alive so the UI can block tab switches and download buttons.
+    """
     task = Task(function, owner)
     if on_progress is not None:
         task.progressed.connect(on_progress)
@@ -70,9 +94,20 @@ def start_task(
     tasks.add(task)
     _ACTIVE.add(task)
 
+    global _BUSY_COUNT
+    if busy and _BUSY_HOOK is not None:
+        _BUSY_COUNT += 1
+        _BUSY_HOOK(True)
+
     def cleanup() -> None:
+        nonlocal busy
+        global _BUSY_COUNT
         tasks.discard(task)
         _ACTIVE.discard(task)
+        if busy and _BUSY_HOOK is not None:
+            _BUSY_COUNT = max(0, _BUSY_COUNT - 1)
+            if _BUSY_COUNT == 0:
+                _BUSY_HOOK(False)
         task.deleteLater()
 
     task.finished.connect(cleanup)

@@ -595,13 +595,13 @@ def test_update_feed() -> None:
     # Flat manifest (the shape the release server returns today).
     flat = update_feed.parse_manifest(
         {
-            "version": "2.0.11",
+            "version": "2.0.12",
             "changelog": "修复若干问题",
             "download_url": "https://x/app.zip",
             "published_at": "2026-12-01",
         }
     )
-    check("flat version", flat.version == "2.0.11", flat.version)
+    check("flat version", flat.version == "2.0.12", flat.version)
     check("flat changelog", flat.changelog == "修复若干问题")
     check("flat download", flat.download_url == "https://x/app.zip")
     check("flat newer", update_feed.is_newer(flat.version, APP_VERSION))

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -23,6 +24,7 @@ class StartPage(QWidget):
     open_logs_requested = Signal()
     skin_requested = Signal()
     log_requested = Signal(str, str)
+    mods_toggle_requested = Signal(bool)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -69,6 +71,23 @@ class StartPage(QWidget):
         self.launch_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.launch_button.clicked.connect(self.launch_requested.emit)
         hero_layout.addWidget(self.launch_button)
+
+        # v2.0.11 模块四：纯净/模组一键秒切开关。
+        mods_row = QHBoxLayout()
+        mods_row.setSpacing(10)
+        self.mods_switch = QCheckBox("启用模组（纯净 / 模组一键秒切）")
+        self.mods_switch.setObjectName("ModsSwitch")
+        self.mods_switch.setToolTip(
+            "开启：所有 .jar 保持启用（模组模式）；关闭：批量重命名为 "
+            ".jar.disabled（纯净模式），Fabric/Forge 会全部忽略。"
+        )
+        self.mods_switch.toggled.connect(self.mods_toggle_requested.emit)
+        mods_row.addWidget(self.mods_switch)
+        self.mods_status = QLabel("")
+        self.mods_status.setObjectName("Hint")
+        self.mods_status.setWordWrap(True)
+        mods_row.addWidget(self.mods_status, 1)
+        hero_layout.addLayout(mods_row)
 
         info = QHBoxLayout()
         info.setSpacing(10)
@@ -137,3 +156,28 @@ class StartPage(QWidget):
     def set_running(self, running: bool) -> None:
         self.launch_button.setEnabled(not running)
         self.launch_button.setText("启动中…" if running else "▶   启动游戏")
+        # 游戏运行期间不能切纯净/模组：存档与 Mod 正在被游戏读写。
+        self.mods_switch.setEnabled(not running)
+
+    def set_mods_state(
+        self,
+        enabled: bool,
+        changed: int = 0,
+        available: bool = True,
+        message: str = "",
+    ) -> None:
+        """Reflect the real filesystem state on the switch without re-emitting."""
+        self.mods_switch.blockSignals(True)
+        self.mods_switch.setChecked(bool(enabled))
+        self.mods_switch.blockSignals(False)
+        self.mods_switch.setEnabled(bool(available))
+        if message:
+            self.mods_status.setText(message)
+        elif changed > 0:
+            self.mods_status.setText(
+                f"已切换：{changed} 个 Mod 已{'启用' if enabled else '禁用'}"
+            )
+        elif available:
+            self.mods_status.setText("模组模式" if enabled else "纯净模式")
+        else:
+            self.mods_status.setText("选择版本后可切换纯净 / 模组")

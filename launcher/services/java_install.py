@@ -19,6 +19,47 @@ from ..constants import ADOPTIUM_API
 from ..paths import kernel_dir
 from . import net
 
+# v2.0.11: 国内可直连的 Adoptium 归档镜像，按顺序尝试；全部失败才回落到
+# Adoptium API 返回的原地址（通常是 github.com）。文件名全部一致，所以
+# 元数据仍以 Adoptium API 为准（版本号、大小、SHA-256 校验不变）。
+ADOPTIUM_MIRRORS: tuple[str, ...] = (
+    "https://mirrors.tuna.tsinghua.edu.cn/Adoptium",
+    "https://mirrors.aliyun.com/adoptium",
+)
+
+
+def mirror_url(mirror: str, release: "JavaRelease") -> str:
+    """Build the mirror URL for *release* from a mirror base URL."""
+    return f"{mirror.rstrip('/')}/{release.major}/jdk/x64/windows/{release.filename}"
+
+
+def _mirror_ready(url: str) -> bool:
+    """Cheap HEAD probe: does *url* exist and look like a downloadable file?"""
+    try:
+        with net.open_url(url, method="HEAD", timeout=10, retries=1) as response:
+            length = int(response.headers.get("Content-Length") or 0)
+            return length > 0 or int(response.status) == 200
+    except Exception:
+        return False
+
+
+def _pick_download_url(
+    release: JavaRelease,
+    progress: StageCallback | None = None,
+) -> str:
+    """国内镜像优先（清华 → 阿里云），全部不可达再回到原始地址。
+
+    只探测不下载：探测通过后仍由 ``net.download`` 做 size + SHA-256 校验，
+    镜像内容与官方一致时校验一定通过；不一致时 net.download 会失败并报错。
+    """
+    for mirror in ADOPTIUM_MIRRORS:
+        url = mirror_url(mirror, release)
+        if _mirror_ready(url):
+            if progress:
+                progress(f"已命中镜像源 {mirror.rsplit('/', 1)[-1] or mirror}", 0, release.size)
+            return url
+    return release.url
+
 StageCallback = Callable[[str, int, int], None]
 CancelCallback = Callable[[], bool]
 
@@ -121,6 +162,7 @@ def install_java(
         progress(f"正在下载 {release.label}（{release.size / (1024 * 1024):.0f} MB）…", 0, release.size)
 
     last = {"done": 0, "total": release.size}
+    download_url = _pick_download_url(release, progress)
 
     def on_chunk(done: int, total: int) -> None:
         last["done"] = done
@@ -129,7 +171,7 @@ def install_java(
             progress("正在下载 Java 运行时…", done, last["total"])
 
     net.download(
-        release.url,
+        download_url,
         archive_path,
         expected_sha256=release.sha256 or None,
         expected_size=release.size or None,

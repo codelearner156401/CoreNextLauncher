@@ -45,6 +45,8 @@ from .services import (
     mod_preflight,
     update_feed,
 )
+from .services import mods as mods_service
+from .services import process_guard, time_machine
 from .services import backup as backup_service
 from .services import crash as crash_service
 from .theme import apply_acrylic, apply_theme, apply_window_effects
@@ -67,7 +69,7 @@ from .ui.multiplayer_page import MultiplayerPage
 from .ui.pages import InstallPage, LogPage, SettingsPage
 from .ui.skin_page import SkinPage
 from .ui.start_page import StartPage
-from .ui.tasks import cancel_tasks, start_task
+from .ui.tasks import cancel_tasks, register_busy_hook, start_task
 from .ui.toolbox import ModpackImportDialog, ToolboxPage
 from .ui.update_dialog import UpdateDialog
 from .ui.version_browser import VersionBrowserPage
@@ -170,6 +172,14 @@ class MainWindow(QMainWindow):
         self._appearance_save_timer.setSingleShot(True)
         self._appearance_save_timer.setInterval(450)
         self._appearance_save_timer.timeout.connect(lambda: self._save_config(silent=True))
+        # v2.0.11 模块四：5 分钟滚动存档时光机（游戏运行期间每 300 秒静默快照）。
+        self._time_machine_timer = QTimer(self)
+        self._time_machine_timer.setInterval(int(time_machine.INTERVAL_SECONDS * 1000))
+        self._time_machine_timer.timeout.connect(self._time_machine_tick)
+        self._time_machine_busy = False
+        self._stop_requested = False
+        self._rollback_asked = False
+        self._frozen_pids = []
 
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -229,11 +239,16 @@ class MainWindow(QMainWindow):
         self._apply_appearance()
         self.loading_overlay = LoadingOverlay(self)
         self.loading_overlay.setGeometry(self.rect())
+        # v2.0.11 并发幽灵 Bug: 注册全局下载 busy 锁，下载任务期间禁用
+        # Tab 切换与下载按钮，任务结束恢复。
+        register_busy_hook(self._set_task_busy)
+        self._task_busy_saved: dict[int, tuple[int, bool]] = {}
         _values = self.settings_page.values()
         self.start_page.set_environment(
             str(_values.get("java_path", "") or ""),
             f"{_values.get('max_mem', '自动')} / {_values.get('min_mem', '自动')}",
         )
+        self.start_page.set_mods_state(False, 0, available=False)
         if self.settings_page.memory_adjusted():
             corrected_min = self.settings_page.values().get("min_mem", "")
             self.log_page.log(
@@ -431,6 +446,7 @@ class MainWindow(QMainWindow):
         self.instance_page.instance_changed.connect(self._on_instance_changed)
         self.start_page.skin_requested.connect(self.open_skin_page)
         self.start_page.launch_requested.connect(self.start_launch)
+        self.start_page.mods_toggle_requested.connect(self._on_mods_toggle_requested)
         self.start_page.open_folder_requested.connect(self._open_game_folder)
         self.start_page.open_logs_requested.connect(
             lambda: self.tabs.setCurrentWidget(self.log_page)
@@ -676,6 +692,7 @@ class MainWindow(QMainWindow):
             self.install_page.set_version(self._scan_game_dir, None)
             self.launch_button.setEnabled(False)
             self.start_page.set_version("")
+            self.start_page.set_mods_state(False, 0, available=False)
             return
         version_id = str(data.get("id", ""))
         version_type = str(data.get("type", "release"))
@@ -690,6 +707,7 @@ class MainWindow(QMainWindow):
         self.toolbox_page.set_current_version(version_id)
         self.multiplayer_page.set_game_dir(resolved_dir)
         self.install_page.set_version(self._scan_game_dir, data)
+        self._sync_mods_switch(resolved_dir)
         self.config.last_version = version_id
         if not (self._launch_worker is not None and self._launch_worker.isRunning()):
             self.launch_button.setEnabled(True)
@@ -775,6 +793,16 @@ class MainWindow(QMainWindow):
         self._launch_game_dir = launch_game_dir
         if launch_game_dir != game_dir:
             self.log_page.log("info", f"版本隔离已启用：{launch_game_dir}")
+        # v2.0.11: 互联 Mod 由设置页独立管理; 启动时按开关部署/移除。
+        if getattr(self.config, "interlink_mod", False):
+            sentinel = mods_service.ensure_sentinel(launch_game_dir)
+            if sentinel is not None:
+                self.log_page.log(
+                    "muted", f"CNL Sentinel 互联 Mod 已就绪：{sentinel.name}"
+                )
+        else:
+            if mods_service.remove_sentinel(launch_game_dir):
+                self.log_page.log("muted", "已按设置移除 CNL Sentinel 互联 Mod")
         if not self._preflight_mods(launch_game_dir):
             return
         # Startup hook, in this fixed order: optimize prompt → save backup →
@@ -926,6 +954,11 @@ class MainWindow(QMainWindow):
         self._preparing = False
         self._launch_started_at = time.time()
         self._launch_reported = False
+        self._stop_requested = False
+        self._rollback_asked = False
+        self._time_machine_busy = False
+        self._time_machine_timer.start()
+        self._freeze_background()
         self.log_page.log("event", "已向 mc_core.exe 发送 launch 请求，等待内核事件…")
         worker = LaunchWorker(self.client, payload, self)
         worker.event.connect(self._on_core_event)
@@ -989,6 +1022,68 @@ class MainWindow(QMainWindow):
         self.log_page.log("info", f"开始安装 Temurin {major}…")
         self._install_java_async(major)
 
+    def _download_trigger_widgets(self) -> list[object]:
+        """Every user-facing button that starts a download/install/import.
+
+        Collected by (page, attr) so the list is explicit and survives future
+        tab layout changes; ``None`` / missing attributes are skipped.
+        """
+        candidates: list[tuple[object, str]] = [
+            (self.launch_button if hasattr(self, "launch_button") else None, ""),
+            (self.settings_page, "java_install_button"),
+            (self.install_page, "catalog_install"),
+            (self.install_page, "install_button"),
+            (self.install_page, "tool_repair"),
+            (self.multiplayer_page, "download_button"),
+            (self.toolbox_page.mods_tab, "update_button"),
+            (self.toolbox_page.mods_tab, "update_all_button"),
+            (self.toolbox_page.modrinth_tab, "install_button"),
+            (self.toolbox_page.download_tab, "start_button"),
+            (self.toolbox_page.modpack_tab, "import_button"),
+            (self.toolbox_page.optimize_tab, "install_java_button"),
+        ]
+        widgets: list[object] = []
+        for owner, attr in candidates:
+            widget = owner if not attr else getattr(owner, attr, None)
+            if widget is not None:
+                widgets.append(widget)
+        return widgets
+
+    def _set_task_busy(self, busy: bool) -> None:
+        """Lock the UI while a download task runs, then restore it.
+
+        Blocks the whole tab bar (no Tab 切换) and every download-trigger
+        button; prior enabled states are remembered so page-level state
+        machines (e.g. "取消"按钮) are never clobbered.
+        """
+        tab_bar = getattr(getattr(self, "tabs", None), "tab_bar", None)
+        if tab_bar is not None:
+            if busy:
+                if id(tab_bar) not in self._task_busy_saved:
+                    self._task_busy_saved[id(tab_bar)] = (id(tab_bar), tab_bar.isEnabled())
+                tab_bar.setEnabled(False)
+            else:
+                saved = self._task_busy_saved.pop(id(tab_bar), None)
+                if saved is not None:
+                    tab_bar.setEnabled(saved[1])
+
+        for widget in self._download_trigger_widgets():
+            if busy:
+                if id(widget) not in self._task_busy_saved:
+                    self._task_busy_saved[id(widget)] = (id(widget), widget.isEnabled())
+                widget.setEnabled(False)
+            else:
+                saved = self._task_busy_saved.pop(id(widget), None)
+                if saved is not None:
+                    widget.setEnabled(saved[1])
+
+        if busy:
+            if hasattr(self, "loading_overlay"):
+                self.loading_overlay.show_loading("任务进行中，请勿切换页面…")
+        else:
+            if hasattr(self, "loading_overlay"):
+                self.loading_overlay.stop()
+
     def _install_java_async(self, major: int) -> None:
         self.tabs.setCurrentWidget(self.log_page)
         self.log_page.log("info", f"开始从 Adoptium 下载 Temurin {major}…")
@@ -1011,6 +1106,7 @@ class MainWindow(QMainWindow):
             on_progress=lambda message, done, total: self.log_page.log(
                 "muted", f"[Java] {message}"
             ),
+            busy=True,
         )
 
     def _on_java_installed(self, java_exe: Path) -> None:
@@ -1250,6 +1346,7 @@ class MainWindow(QMainWindow):
         worker.finished.connect(lambda: self._install_worker_finished(worker))
         self._install_worker = worker
         self.install_page.set_installing(True, version_id)
+        self._set_task_busy(True)
         worker.start()
 
     def _on_install_event(self, event: dict) -> None:
@@ -1296,6 +1393,7 @@ class MainWindow(QMainWindow):
             self.log_page.log("muted", f"[安装] {json.dumps(event, ensure_ascii=False)}")
 
     def _on_install_finished(self, code: int) -> None:
+        self._set_task_busy(False)
         if hasattr(self, "loading_overlay"):
             self.loading_overlay.stop()
         self.install_page.set_installing(False)
@@ -1311,6 +1409,7 @@ class MainWindow(QMainWindow):
             self._save_config(silent=True)
 
     def _on_install_failed(self, message: str) -> None:
+        self._set_task_busy(False)
         if hasattr(self, "loading_overlay"):
             self.loading_overlay.stop()
         self._install_reported = True
@@ -1476,14 +1575,220 @@ class MainWindow(QMainWindow):
         if resume is not None:
             resume()
 
+    # ---------------------------------------------------- 纯净/模组一键秒切
+    def _sync_mods_switch(self, game_dir: str) -> None:
+        """Mirror the mods folder state onto the start-page switch."""
+        if game_dir and Path(game_dir).is_dir():
+            enabled = mods_service.mods_enabled(game_dir)
+            self.start_page.set_mods_state(enabled, 0, available=True)
+        else:
+            self.start_page.set_mods_state(False, 0, available=False)
+
+    def _on_mods_toggle_requested(self, enabled: bool) -> None:
+        """Bulk rename every JAR: .jar ⇄ .jar.disabled (fast, off the GUI thread)."""
+        if self._launch_worker is not None and self._launch_worker.isRunning():
+            self.log_page.log("warn", "游戏运行中，不能切换纯净/模组模式。")
+            self.start_page.set_mods_state(not enabled)
+            return
+        if self._preparing:
+            self.log_page.log("warn", "有任务正在进行，请稍后再切换纯净/模组模式。")
+            self.start_page.set_mods_state(not enabled)
+            return
+        game_dir = self._resolve_game_dir()
+        if game_dir is None or not game_dir.is_dir():
+            self.start_page.set_mods_state(False, 0, available=False)
+            self.log_page.log("warn", "尚未选择版本，无法切换纯净/模组模式。")
+            return
+
+        def work(progress, cancelled):
+            return mods_service.set_all_mods_enabled(game_dir, enabled)
+
+        def on_done(result) -> None:
+            counts = result if isinstance(result, dict) else {}
+            changed = int(counts.get("changed") or 0)
+            conflicts = int(counts.get("conflicts") or 0)
+            errors = int(counts.get("errors") or 0)
+            bits = [f"{changed} 个 Mod 已{'启用' if enabled else '禁用'}"]
+            if conflicts:
+                bits.append(f"{conflicts} 个重名跳过")
+            if errors:
+                bits.append(f"{errors} 个失败")
+            self.log_page.log("success", "[纯净/模组] " + "，".join(bits))
+            self._sync_mods_switch(str(game_dir))
+            self.start_page.set_mods_state(enabled, changed, available=True)
+            reload = getattr(getattr(self.toolbox_page, "mods_tab", None), "reload", None)
+            if callable(reload):
+                try:
+                    reload(silent=True)
+                except Exception:  # 列表刷新失败不影响开关本身
+                    pass
+
+        def on_failed(message: str) -> None:
+            self.log_page.log("error", f"切换纯净/模组失败：{message}")
+            self._sync_mods_switch(str(game_dir))
+
+        start_task(self, work, on_done=on_done, on_failed=on_failed)
+
     # -------------------------------------------------------------- toolbox
     def open_toolbox(self) -> None:
         self.tabs.setCurrentWidget(self.toolbox_page)
 
     def stop_launch(self) -> None:
+        self._stop_requested = True
         if self._launch_worker is not None and self._launch_worker.isRunning():
             self.log_page.log("warn", "正在终止内核进程…")
             self._launch_worker.stop()
+
+    # ------------------------------------------------- 后台冻结 (4.5 补充)
+    def _freeze_background(self) -> None:
+        """Suspend user-selected high-occupancy programs while the game runs.
+
+        纯兜底实现: 任何一步失败都只记 warn 日志, 绝不影响游戏启动。
+        """
+        try:
+            enabled = bool(getattr(self.config, "freeze_background", False))
+            targets = process_guard.parse_targets(
+                str(getattr(self.config, "freeze_targets", "") or "")
+            )
+            if not enabled or not targets:
+                return
+            pids = process_guard.suspend_targets(targets)
+            self._frozen_pids = pids
+            if pids:
+                names = process_guard.names_for(pids)
+                self.log_page.log(
+                    "event",
+                    f"已冻结 {len(pids)} 个后台进程：" + "、".join(names[:8]),
+                )
+        except Exception as exc:  # noqa: BLE001 - 兜底, 绝不能打断启动
+            self.log_page.log("warn", f"后台程序冻结失败（不影响启动）：{exc}")
+
+    def _unfreeze_background(self) -> None:
+        pids = list(self._frozen_pids)
+        self._frozen_pids = []
+        if not pids:
+            return
+        try:
+            resumed = process_guard.resume_pids(pids)
+            if resumed:
+                self.log_page.log("event", f"已解冻 {resumed} 个后台进程")
+        except Exception as exc:  # noqa: BLE001 - 解冻失败也不能抛出
+            self.log_page.log("warn", f"后台程序解冻失败：{exc}")
+
+    # ------------------------------------------------------- 5 分钟时光机
+    def _time_machine_tick(self) -> None:
+        """Periodic silent snapshot while the game runs (300 s)."""
+        game_dir = self._launch_game_dir
+        if game_dir is None or not Path(game_dir).is_dir():
+            self._time_machine_timer.stop()
+            return
+        if self._time_machine_busy:
+            return
+        self._time_machine_busy = True
+
+        def work(progress, cancelled):
+            return time_machine.snapshot(game_dir)
+
+        start_task(
+            self,
+            work,
+            on_done=self._on_time_machine_snapshot,
+            on_failed=self._on_time_machine_failed,
+        )
+
+    def _on_time_machine_snapshot(self, info) -> None:
+        self._time_machine_busy = False
+        if info is None:
+            self.log_page.log("muted", "时光机：没有可备份的存档（saves 为空）。")
+            return
+        self.log_page.log("muted", f"时光机：{time_machine.describe(info)}")
+
+    def _on_time_machine_failed(self, message: str) -> None:
+        self._time_machine_busy = False
+        self.log_page.log("warn", f"时光机备份失败：{message}")
+
+    def _force_backup_then_offer(self, reason: str) -> None:
+        """Crash path: immediate snapshot into the rolling slot, then ask."""
+        game_dir = self._launch_game_dir
+        if game_dir is None or not Path(game_dir).is_dir():
+            return
+
+        def work(progress, cancelled):
+            return time_machine.snapshot(game_dir, crash=True)
+
+        def on_done(info) -> None:
+            if info is not None:
+                self.log_page.log(
+                    "warn", f"时光机：已强制保留崩溃现场（{time_machine.describe(info)}）"
+                )
+            self._offer_rollback(reason)
+
+        def on_failed(message: str) -> None:
+            self.log_page.log("warn", f"崩溃快照失败：{message}")
+            self._offer_rollback(reason)
+
+        start_task(self, work, on_done=on_done, on_failed=on_failed)
+
+    def _offer_rollback(self, reason: str) -> None:
+        """Ask whether to restore the newest pre-crash snapshot."""
+        if self._rollback_asked:
+            return
+        self._rollback_asked = True
+        game_dir = self._launch_game_dir
+        if game_dir is None or not Path(game_dir).is_dir():
+            self.log_page.log("warn", "没有可回滚的存档快照。")
+            return
+        candidate = time_machine.latest_rollback(game_dir)
+        if candidate is None:
+            self.log_page.log("warn", "时光机里还没有可用的回滚快照，无法回滚。")
+            return
+        answer = QMessageBox.question(
+            self,
+            "存档时光机",
+            f"{reason}。\n\n是否回滚到 {candidate.age_text} 的存档？\n"
+            f"回滚目标：{time_machine.describe(candidate)}\n"
+            "当前存档会先备份为 saves.pre_rollback_<时间>，可手动恢复。",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            self.log_page.log("info", "玩家选择不回滚，保留当前存档。")
+            return
+        self.log_page.log("event", f"开始回滚存档：{time_machine.describe(candidate)}")
+        self._restore_when_idle(game_dir, candidate)
+
+    def _restore_when_idle(self, game_dir, candidate, attempts: int = 0) -> None:
+        """Rollback needs the game stopped: wait for the worker to settle."""
+        if self._launch_worker is not None and self._launch_worker.isRunning():
+            self.stop_launch()
+            if attempts < 60:
+                QTimer.singleShot(
+                    250,
+                    lambda: self._restore_when_idle(game_dir, candidate, attempts + 1),
+                )
+            else:
+                self.log_page.log("error", "等待游戏退出超时，已取消回滚。")
+            return
+
+        def work(progress, cancelled):
+            return time_machine.restore_snapshot(game_dir, candidate)
+
+        def on_done(parked) -> None:
+            self.log_page.log(
+                "success",
+                f"存档已回滚到 {candidate.age_text}；原存档保留在 {parked}",
+            )
+            QMessageBox.information(
+                self,
+                "回滚完成",
+                f"已回滚到 {candidate.age_text} 的存档。\n原存档保留在：\n{parked}",
+            )
+
+        def on_failed(message: str) -> None:
+            self.log_page.log("error", f"存档回滚失败：{message}")
+            QMessageBox.warning(self, "回滚失败", message)
+
+        start_task(self, work, on_done=on_done, on_failed=on_failed)
 
     def _on_core_event(self, event: dict) -> None:
         if getattr(self, "_launch_overlay_active", False) and hasattr(self, "loading_overlay"):
@@ -1502,6 +1807,22 @@ class MainWindow(QMainWindow):
         elif etype == "error":
             self._launch_reported = True
             self.log_page.log("error", f"[内核] {event.get('message', '未知错误')}")
+        elif etype == "cnl_guard":
+            self.log_page.log(
+                "muted",
+                f"[CNL] UDP 守护已启用：优化端口 {event.get('optimize_port', '?')} · "
+                f"死亡监听 {event.get('death_port', '?')} · "
+                f"内存上限 {event.get('mem_limit_mb', '?')} MB",
+            )
+        elif etype == "cnl_optimize":
+            self.log_page.log(
+                "warn",
+                f"[CNL] 内存超标（{event.get('memory_mb', '?')} MB / "
+                f"上限 {event.get('limit_mb', '?')} MB），已通过 UDP 下发 optimize 指令",
+            )
+        elif etype == "cnl_death":
+            self.log_page.log("error", "[CNL] 单人极限模式死亡，守护 Mod 已上报。")
+            self._offer_rollback("单人极限模式死亡")
         elif etype == "raw":
             # Java inherits mc_core's stdout; show game console output as plain
             # text instead of dumping a JSON wrapper for every line.
@@ -1526,6 +1847,8 @@ class MainWindow(QMainWindow):
 
     def _on_launch_finished(self, code: int) -> None:
         self._launch_overlay_active = False
+        self._time_machine_timer.stop()
+        self._unfreeze_background()
         if hasattr(self, "loading_overlay"):
             self.loading_overlay.stop()
         if not self._launch_reported:
@@ -1536,6 +1859,8 @@ class MainWindow(QMainWindow):
         self._set_running(False)
         if code != 0:
             QTimer.singleShot(600, self._analyze_crash_after_failure)
+            if not self._stop_requested:
+                self._force_backup_then_offer("游戏异常退出")
 
     def _current_game_dir(self) -> Path | None:
         """Directory of the launch being diagnosed (isolation aware)."""
@@ -1568,6 +1893,8 @@ class MainWindow(QMainWindow):
 
     def _on_launch_failed(self, message: str) -> None:
         self._launch_overlay_active = False
+        self._time_machine_timer.stop()
+        self._unfreeze_background()
         if hasattr(self, "loading_overlay"):
             self.loading_overlay.stop()
         self._launch_reported = True
@@ -1781,6 +2108,7 @@ class MainWindow(QMainWindow):
         if self._scan_worker is not None and self._scan_worker.isRunning():
             self._scan_worker.wait(1500)
         cancel_tasks(self, timeout=3.0)
+        self._unfreeze_background()
         self._save_config(silent=True)
         # Never leave developer mode or offline login enabled on disk.
         self.dev_state = dev_state.reset_state()

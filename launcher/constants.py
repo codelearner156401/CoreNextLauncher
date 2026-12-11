@@ -9,7 +9,7 @@ own Azure application registration in launcher_config.json
 APP_NAME = "CoreNextLauncher"
 # Single source of truth for the version shown in the UI, the log export and
 # the online update check.
-APP_VERSION = "2.0.10"
+APP_VERSION = "2.0.11"
 APP_VERSION_LABEL = f"v{APP_VERSION}"
 
 DEFAULT_MS_CLIENT_ID = "c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb"

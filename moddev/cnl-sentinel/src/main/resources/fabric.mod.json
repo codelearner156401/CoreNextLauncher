@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "cnl_sentinel",
+  "version": "${version}",
+  "name": "CNL Sentinel",
+  "description": "Watches singleplayer hardcore deaths and answers optimize commands from the CoreNext launcher over local UDP.",
+  "authors": [
+    "CoreNext"
+  ],
+  "license": "MIT",
+  "icon": "assets/cnl_sentinel/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.corenext.sentinel.CnlSentinelMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

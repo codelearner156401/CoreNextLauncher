@@ -41,6 +41,7 @@ from .. import anim, theme
 from ..constants import APP_NAME, APP_VERSION
 from ..dev_state import DeveloperState
 from ..services import ai_diag, java_scan, jvm
+from ..services import mods as mods_service
 from . import palette
 from ._common import (
     _card,
@@ -158,6 +159,7 @@ class SettingsPage(QWidget):
         layout.addWidget(self._build_appearance_card())
         layout.addWidget(self._build_automation_card())
         layout.addWidget(self._build_ai_card())
+        layout.addWidget(self._build_interlink_card())
         self.dev_card = self._build_developer_card()
         self.dev_card.hide()
         layout.addWidget(self.dev_card)
@@ -946,8 +948,8 @@ class SettingsPage(QWidget):
     # --------------------------------------------------------- theme model
     def _profile_defaults(self, style: str) -> dict:
         base = theme.STYLE_BASE.get(style, "dark")
-        primary, accent = theme.COLOR_PRESETS["blue"]
-        color_key = "blue"
+        primary, accent = theme.COLOR_PRESETS[theme.DEFAULT_COLOR_KEY]
+        color_key = theme.DEFAULT_COLOR_KEY
         if style == "frosted":
             primary, accent = "#2563eb", "#7c3aed"
         elif style == "html":
@@ -1459,6 +1461,26 @@ class SettingsPage(QWidget):
         hint.setObjectName("Hint")
         hint.setWordWrap(True)
         layout.addWidget(hint)
+
+        # v2.0.11: 游戏运行时冻结用户指定的高占用后台程序, 退出时解冻。
+        freeze_row = QHBoxLayout()
+        freeze_row.setSpacing(10)
+        self.freeze_check = QCheckBox("游戏运行时冻结高占用后台程序")
+        self.freeze_check.setChecked(False)
+        self.freeze_check.setToolTip(
+            "游戏启动时挂起列表中的进程，游戏退出后自动解冻；\n"
+            "系统关键进程与启动器自身永远不会被冻结。"
+        )
+        freeze_row.addWidget(self.freeze_check)
+        self.freeze_targets_edit = QLineEdit()
+        self.freeze_targets_edit.setPlaceholderText(
+            "进程名，逗号分隔，例如 chrome.exe, QQ.exe, WeChat.exe"
+        )
+        self.freeze_targets_edit.setToolTip(
+            "填写进程名（可省略 .exe）；留空表示不冻结任何进程。"
+        )
+        freeze_row.addWidget(self.freeze_targets_edit, 1)
+        layout.addLayout(freeze_row)
         return card
 
     def _build_ai_card(self) -> QFrame:
@@ -1504,6 +1526,102 @@ class SettingsPage(QWidget):
         note.setWordWrap(True)
         layout.addWidget(note)
         return card
+
+    # ------------------------------------------------- 互联 Mod (CNL Sentinel)
+    def _build_interlink_card(self) -> QFrame:
+        card, layout = _card(
+            "互联 Mod · CNL Sentinel",
+            "内置 Fabric 守护 Mod：接收内核内存优化指令、上报单人极限模式死亡。",
+        )
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self.interlink_check = QCheckBox("启用互联 Mod（游戏启动时自动部署到 mods/）")
+        self.interlink_check.setChecked(False)
+        self.interlink_check.setToolTip(
+            "关闭后启动游戏会自动移除 mods/ 中的 CNL Sentinel；\n"
+            "纯净/模组一键切换不会影响这个 Mod。"
+        )
+        row.addWidget(self.interlink_check)
+        row.addStretch(1)
+        layout.addLayout(row)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(10)
+        self.interlink_install_button = QPushButton("立即安装到游戏目录")
+        self.interlink_install_button.setObjectName("Primary")
+        self.interlink_install_button.clicked.connect(self._install_interlink)
+        actions.addWidget(self.interlink_install_button)
+        self.interlink_remove_button = QPushButton("从游戏目录移除")
+        self.interlink_remove_button.setObjectName("Ghost")
+        self.interlink_remove_button.clicked.connect(self._remove_interlink)
+        actions.addWidget(self.interlink_remove_button)
+        actions.addStretch(1)
+        layout.addLayout(actions)
+
+        self.interlink_status = QLabel("")
+        self.interlink_status.setObjectName("Hint")
+        self.interlink_status.setWordWrap(True)
+        layout.addWidget(self.interlink_status)
+
+        note = QLabel(
+            "要求：Minecraft 1.21.1 + Fabric + Java 21，其他版本会静默忽略。"
+            "Mod 已内置在安装包中，不需要额外下载。"
+        )
+        note.setObjectName("Hint")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self._refresh_interlink_status()
+        return card
+
+    def _refresh_interlink_status(self) -> None:
+        if not hasattr(self, "interlink_status"):
+            return
+        resource = mods_service.sentinel_resource()
+        if resource is None:
+            self.interlink_status.setText("未找到内置 Mod 资源（开发模式未构建时正常）。")
+            return
+        try:
+            size_kb = resource.stat().st_size / 1024
+        except OSError:
+            size_kb = 0.0
+        parts = [f"内置 Mod：{resource.name}（{size_kb:.1f} KB）"]
+        game_dir = self._game_directory()
+        if game_dir:
+            folder = mods_service.mods_path(game_dir)
+            active = folder / mods_service.SENTINEL_NAME
+            disabled = folder / (mods_service.SENTINEL_NAME + mods_service.DISABLED_SUFFIX)
+            if active.is_file():
+                parts.append(f"游戏目录：已安装 → {active}")
+            elif disabled.is_file():
+                parts.append("游戏目录：已禁用（.jar.disabled）")
+            else:
+                parts.append(f"游戏目录：未安装 → {active}")
+        else:
+            parts.append("游戏目录：未设置")
+        self.interlink_status.setText("；".join(parts))
+
+    def _install_interlink(self) -> None:
+        game_dir = self._game_directory()
+        if not game_dir:
+            self.interlink_status.setText("请先设置游戏目录，再安装互联 Mod。")
+            return
+        result = mods_service.ensure_sentinel(game_dir)
+        if result is None:
+            self.interlink_status.setText("安装失败：未找到内置 Mod 资源。")
+            return
+        self.interlink_check.setChecked(True)
+        self.interlink_status.setText(f"已安装到 {result}")
+
+    def _remove_interlink(self) -> None:
+        game_dir = self._game_directory()
+        if not game_dir:
+            self.interlink_status.setText("请先设置游戏目录，再移除互联 Mod。")
+            return
+        removed = mods_service.remove_sentinel(game_dir)
+        self.interlink_check.setChecked(False)
+        self.interlink_status.setText(
+            "已从游戏目录移除。" if removed else "游戏目录中没有互联 Mod。"
+        )
 
     def save_ai_key(self) -> None:
         key = self.ai_key_edit.text().strip()
@@ -1927,6 +2045,9 @@ class SettingsPage(QWidget):
             ),
             "auto_backup": self.auto_backup_check.isChecked(),
             "backup_keep": self.backup_keep_spin.value(),
+            "freeze_background": self.freeze_check.isChecked(),
+            "freeze_targets": self.freeze_targets_edit.text().strip(),
+            "interlink_mod": self.interlink_check.isChecked(),
             "ai_model": self.ai_model_combo.currentText().strip() or "deepseek-chat",
             "jvm_preset": self.jvm_preset_combo.currentData() or "auto",
             "jvm_args": self._effective_jvm_args(),
@@ -1980,6 +2101,16 @@ class SettingsPage(QWidget):
                 self._update_animation_speed_label()
             self.auto_backup_check.setChecked(bool(getattr(config, "auto_backup", True)))
             self.backup_keep_spin.setValue(int(getattr(config, "backup_keep", 5) or 5))
+            self.freeze_check.setChecked(
+                bool(getattr(config, "freeze_background", False))
+            )
+            self.freeze_targets_edit.setText(
+                str(getattr(config, "freeze_targets", "") or "")
+            )
+            self.interlink_check.setChecked(
+                bool(getattr(config, "interlink_mod", False))
+            )
+            self._refresh_interlink_status()
             model = str(getattr(config, "ai_model", "deepseek-chat") or "deepseek-chat")
             index = self.ai_model_combo.findText(model)
             if index < 0:

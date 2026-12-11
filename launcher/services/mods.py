@@ -8,6 +8,7 @@ the launcher can enable and disable a mod by renaming ``foo.jar`` to
 from __future__ import annotations
 
 import json
+import shutil
 import tomllib
 import zipfile
 from dataclasses import dataclass, field
@@ -463,6 +464,113 @@ def scan_conflicts(mods: list[ModFile], include_platform: bool = True) -> ModCon
                     (mod.mod_id or mod.display_name, conflict_id, mod.filename)
                 )
     return report
+
+
+def set_all_mods_enabled(game_dir: str | Path, enabled: bool) -> dict:
+    """一键秒切纯净/模组：批量把 ``mods/`` 下所有 JAR 改名。
+
+    ``foo.jar`` ⇄ ``foo.jar.disabled`` 只是单次文件系统重命名，几百个 Mod
+    也能在一秒内完成。返回 ``{"changed": n, "conflicts": n, "errors": n}``。
+    内置的 CNL Sentinel 互联 Mod 不参与切换：它由设置页的「互联 Mod」版块
+    单独管理。
+    """
+    folder = mods_path(game_dir)
+    if not folder.is_dir():
+        return {"changed": 0, "conflicts": 0, "errors": 0}
+    changed = conflicts = errors = 0
+    for path in list_mod_files(game_dir):
+        if path.name == SENTINEL_NAME or path.name == SENTINEL_NAME + DISABLED_SUFFIX:
+            continue
+        is_enabled = not path.name.lower().endswith(DISABLED_SUFFIX)
+        if is_enabled == enabled:
+            continue
+        new_path = (
+            path.with_name(path.name + DISABLED_SUFFIX)
+            if enabled is False
+            else path.with_name(path.name[: -len(DISABLED_SUFFIX)])
+        )
+        try:
+            if new_path.exists():
+                conflicts += 1
+                continue
+            path.rename(new_path)
+            changed += 1
+        except OSError:
+            errors += 1
+    return {"changed": changed, "conflicts": conflicts, "errors": errors}
+
+
+def mods_enabled(game_dir: str | Path) -> bool:
+    """True when at least one active ``.jar`` exists (模组模式)。
+
+    CNL Sentinel 互联 Mod 不参与判定: 它是系统级守护, 不属于玩家的内容 Mod。
+    """
+    folder = mods_path(game_dir)
+    if not folder.is_dir():
+        return False
+    try:
+        return any(
+            path.is_file()
+            and path.name.lower().endswith(".jar")
+            and path.name != SENTINEL_NAME
+            for path in folder.iterdir()
+        )
+    except OSError:
+        return False
+
+
+# v2.0.11 模块四：CNL Sentinel 守护 Mod（Fabric，随启动器资源一起打包）。
+SENTINEL_NAME = "cnl_sentinel-1.0.0.jar"
+
+
+def sentinel_resource() -> Path | None:
+    """Bundled sentinel JAR (source mode: repo root; frozen: ``_MEIPASS``)."""
+    from ..paths import app_root
+
+    candidate = app_root() / "launcher" / "resources" / "mods" / SENTINEL_NAME
+    return candidate if candidate.is_file() else None
+
+
+def ensure_sentinel(game_dir: str | Path) -> Path | None:
+    """Copy the bundled CNL Sentinel into ``mods/`` unconditionally.
+
+    由调用方决定要不要装 (config.interlink_mod)。Missing resource → ``None``
+    (dev tree without the built mod keeps working exactly like before)。
+    """
+    source = sentinel_resource()
+    if source is None:
+        return None
+    folder = mods_path(game_dir)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    target = folder / SENTINEL_NAME
+    try:
+        if not target.is_file() or target.stat().st_size != source.stat().st_size:
+            shutil.copy2(source, target)
+    except OSError:
+        return None
+    return target
+
+
+def remove_sentinel(game_dir: str | Path) -> bool:
+    """Delete both the active and disabled sentinel JAR; True when removed."""
+    folder = mods_path(game_dir)
+    removed = False
+    for name in (SENTINEL_NAME, SENTINEL_NAME + DISABLED_SUFFIX):
+        try:
+            target = folder / name
+            if target.is_file():
+                target.unlink()
+                removed = True
+        except OSError:
+            continue
+    return removed
+
+
+# 兼容旧调用名: 启动器早期把"部署"叫 deploy_sentinel。
+deploy_sentinel = ensure_sentinel
 
 
 def toggle_mod(path: str | Path) -> Path:

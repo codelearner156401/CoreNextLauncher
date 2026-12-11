@@ -1,5 +1,6 @@
 #pragma once
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <sstream>
 #include <string>
@@ -39,7 +40,8 @@ inline std::vector<std::string> build_launch_command(const json& vjson, const fs
                                                      bool offline,
                                                      const std::vector<std::string>& extra_game_args = {},
                                                      const std::vector<std::string>& extra_jvm_args = {},
-                                                     const fs::path& game_dir = {}) {
+                                                     const fs::path& game_dir = {},
+                                                     const std::vector<std::string>& extra_jvm_props = {}) {
     const fs::path game_root = game_dir.empty() ? mc_dir : game_dir;
     const std::string osn = os_name();
     const std::string path_sep = ";";
@@ -117,6 +119,11 @@ inline std::vector<std::string> build_launch_command(const json& vjson, const fs
     for (const auto& extra : extra_jvm_args) {
         cmd.push_back(extra);
     }
+    // v2.0.11: CNL 守护的系统属性 (-Dcnl_port / -Dcnl_token ...) 必须在
+    // mainClass 之前, 否则会被当成游戏参数传给 Minecraft。
+    for (const auto& prop : extra_jvm_props) {
+        cmd.push_back(prop);
+    }
     cmd.push_back(vjson["mainClass"]);
     if (modern_arguments) {
         for (auto& a : flatten_args(vjson["arguments"].value("game", json::array()), osn)) {
@@ -183,7 +190,11 @@ inline std::string quote_windows_arg(const std::string& arg) {
 }
 #endif
 
-inline int spawn_and_wait(const std::vector<std::string>& cmd, const fs::path& cwd) {
+// *on_started* runs between CreateProcessW success and the blocking wait, so
+// callers can start guard threads while the game runs; it receives the
+// PROCESS_INFORMATION pointer on Windows and nullptr elsewhere.
+inline int spawn_and_wait(const std::vector<std::string>& cmd, const fs::path& cwd,
+                          const std::function<void(void*)>& on_started = {}) {
     std::string cmdline;
     for (const auto& arg : cmd) {
         if (!cmdline.empty()) cmdline.push_back(' ');
@@ -210,6 +221,13 @@ inline int spawn_and_wait(const std::vector<std::string>& cmd, const fs::path& c
                         wide_cwd.empty() ? nullptr : wide_cwd.c_str(), &si, &pi)) {
         return -1;
     }
+    if (on_started) {
+        try {
+            on_started(&pi);
+        } catch (...) {
+            // 守护线程启动失败绝不能杀死游戏。
+        }
+    }
     WaitForSingleObject(pi.hProcess, INFINITE);
     DWORD code = 0;
     GetExitCodeProcess(pi.hProcess, &code);
@@ -217,6 +235,12 @@ inline int spawn_and_wait(const std::vector<std::string>& cmd, const fs::path& c
     CloseHandle(pi.hThread);
     return static_cast<int>(code);
 #else
+    if (on_started) {
+        try {
+            on_started(nullptr);
+        } catch (...) {
+        }
+    }
     return std::system(cmdline.c_str());
 #endif
 }

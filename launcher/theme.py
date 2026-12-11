@@ -40,29 +40,25 @@ TIFFANY_BLUE_DEEP = "#4fb5b5"
 HTML_DEFAULT_PRIMARY = TIFFANY_BLUE
 HTML_DEFAULT_ACCENT = TIFFANY_BLUE_DEEP
 
+# v2.0.11: 玻璃主题的“配色”下拉固定 6 套预设（主色, 辅助色）。
+# 键名与 ui/palette.py 的 HTML_PRESETS 一一对应，配置里存的 color key 在两个
+# 界面之间可共用。
 COLOR_PRESETS: dict[str, tuple[str, str]] = {
-    "white": ("#94a3b8", "#cbd5e1"),
-    "black": ("#64748b", "#475569"),
-    "blue": ("#4f8cff", "#7b5cff"),
-    "green": ("#22c55e", "#10b981"),
-    "orange": ("#f97316", "#fb923c"),
-    "pink": ("#ec4899", "#f472b6"),
-    "purple": ("#8b5cf6", "#a78bfa"),
-    "cyan": ("#06b6d4", "#22d3ee"),
-    "yellow": ("#eab308", "#facc15"),
-    "red": ("#ef4444", "#f87171"),
+    "cyber": ("#00e5ff", "#ff3df2"),
+    "aurora": ("#34d399", "#0ea5e9"),
+    "sunset": ("#fb923c", "#f43f5e"),
+    "mono": ("#111827", "#6b7280"),
+    "tiffany": ("#77d7d7", "#4fb5b5"),
+    "pink": ("#f472b6", "#fb7185"),
 }
+DEFAULT_COLOR_KEY = "cyber"
 PRESET_LABELS = {
-    "white": "白色",
-    "black": "黑色",
-    "blue": "蓝色",
-    "green": "绿色",
-    "orange": "橙色",
-    "pink": "粉色",
-    "purple": "紫色",
-    "cyan": "青色",
-    "yellow": "黄色",
-    "red": "红色",
+    "cyber": "赛博霓虹",
+    "aurora": "极光绿",
+    "sunset": "落日橘",
+    "mono": "纯净黑白",
+    "tiffany": "蒂芙尼蓝",
+    "pink": "猛男粉",
 }
 
 _current = "dark"
@@ -160,7 +156,7 @@ def _for_base(color: str, base: str) -> str:
 
 
 def preset_colors(name: str, base: str = "dark") -> tuple[str, str]:
-    primary, accent = COLOR_PRESETS.get(name, COLOR_PRESETS["blue"])
+    primary, accent = COLOR_PRESETS.get(name, COLOR_PRESETS[DEFAULT_COLOR_KEY])
     return _for_base(primary, base), _for_base(accent, base)
 
 

@@ -155,18 +155,13 @@ def palette_for(primary: str, base: str = "light") -> dict[str, str]:
     }
 
 
-# Presets offered in the 主题调色盘, tuned for the flat light surface.
-# 蒂芙尼蓝 leads the list: it is the 2.0 Beta default accent.
+# v2.0.11: 主题调色盘固定 6 套吸睛预设（单主色，辅助色由 palette_for 推导）。
+# 蒂芙尼蓝仍是默认；其余五个覆盖霓虹/绿/橘/黑白/粉四种取向。
 HTML_PRESETS: tuple[tuple[str, str, str], ...] = (
+    ("cyber", "赛博霓虹", "#00e5ff"),
+    ("aurora", "极光绿", "#34d399"),
+    ("sunset", "落日橘", "#fb923c"),
+    ("mono", "纯净黑白", "#111827"),
     ("tiffany", "蒂芙尼蓝", "#77d7d7"),
-    ("blue", "蓝色", "#2563eb"),
-    ("green", "绿色", "#16a34a"),
-    ("orange", "橙色", "#ea580c"),
-    ("red", "红色", "#dc2626"),
-    ("purple", "紫色", "#7c3aed"),
-    ("cyan", "青色", "#0891b2"),
-    ("pink", "粉色", "#db2777"),
-    ("yellow", "黄色", "#ca8a04"),
-    ("slate", "石板灰", "#475569"),
-    ("black", "黑色", "#111827"),
+    ("pink", "猛男粉", "#f472b6"),
 )

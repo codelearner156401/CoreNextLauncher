@@ -222,6 +222,7 @@ class ModpackTab(QWidget):
             on_done=self._on_imported,
             on_failed=self._on_failed,
             on_progress=self._on_progress,
+            busy=True,
         )
 
     def _on_progress(self, message: str, done: int, total: int) -> None:

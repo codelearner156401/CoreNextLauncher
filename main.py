@@ -21,13 +21,14 @@ os.environ.setdefault("QT_SCALE_FACTOR_ROUNDING_POLICY", "PassThrough")
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from launcher import APP_NAME, anim
-from launcher.config import load_config
+from launcher.config import load_config, save_config
 from launcher.core_client import CoreClient
 from launcher.main_window import MainWindow
 from launcher.paths import ensure_workspace
+from launcher.services import mods as mods_service
 from launcher.theme import apply_theme, make_app_icon
 from launcher.ui.account_dialog import shutdown_workers
 from launcher.ui.eula_dialog import show_legal_gate
@@ -45,6 +46,42 @@ def configure_high_dpi() -> None:
         # Older Qt builds keep their platform default.
         pass
 
+
+
+def _ask_interlink_mod(app: QApplication, config) -> None:
+    """First-run: ask once whether to install the bundled CNL Sentinel mod.
+
+    Never blocks startup on a failure, and never asks twice: the answer is
+    persisted as ``interlink_asked`` / ``interlink_mod``.
+    """
+    if getattr(config, "interlink_asked", False):
+        return
+    try:
+        answer = QMessageBox.question(
+            None,
+            "安装互联 Mod？",
+            "是否安装 CNL Sentinel 互联 Mod？\n\n"
+            "它随启动器内置，提供内存优化指令接收与单人极限模式死亡保护"
+            "（需要 Minecraft 1.21.1 + Fabric + Java 21，其他版本会静默忽略）。\n\n"
+            "之后可在 设置 → 互联 Mod 中随时开启、安装或移除。",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        config.interlink_mod = answer == QMessageBox.StandardButton.Yes
+    except Exception:
+        config.interlink_mod = False
+    config.interlink_asked = True
+    try:
+        save_config(config)
+    except OSError:
+        pass
+    if config.interlink_mod:
+        try:
+            game_dir = str(getattr(config, "game_dir", "") or "").strip()
+            if game_dir:
+                mods_service.ensure_sentinel(game_dir)
+        except Exception:
+            pass
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -90,6 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     # Legal gate: blocks the launcher until the user accepts the disclaimer.
     # Declining calls sys.exit(), so nothing below runs without consent.
     show_legal_gate(app, config)
+    _ask_interlink_mod(app, config)
 
     splash = create_splash(config)
     if splash is not None:

@@ -784,6 +784,7 @@ class ModUpdateDialog(QDialog):
             on_done=self._on_updated,
             on_failed=self._on_update_error,
             on_progress=lambda message, _done, _total: self.progress_label.setText(message),
+            busy=True,
         )
 
     def _on_updated(self, payload) -> None:

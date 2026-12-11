@@ -263,6 +263,7 @@ class ModrinthTab(QWidget):
             on_done=self._on_installed,
             on_failed=self._on_install_failed,
             on_progress=self._on_progress,
+            busy=True,
         )
 
     def _on_progress(self, _message: str, done: int, total: int) -> None:
@@ -286,8 +287,20 @@ class ModrinthTab(QWidget):
         self._installing = False
         self.install_button.setEnabled(True)
         self.progress.hide()
+        # 网络类错误给出可操作的提示，而不是只甩一行异常文本。
+        network_hint = ""
+        lowered = str(message).lower()
+        if any(key in lowered for key in ("网络", "连接", "超时", "timeout", "ghproxy", "下载失败")):
+            network_hint = (
+                "已尝试直连与 ghproxy 加速站。请检查网络连接，或在设置中更换网络后重试；"
+                "多次失败可稍后再试或使用代理。"
+            )
         self.status.setText(f"下载失败：{message}")
+        if network_hint:
+            self.status.setToolTip(network_hint)
         self.log_requested.emit("error", f"模组下载失败：{message}")
+        if network_hint:
+            self.log_requested.emit("warn", network_hint)
 
     def open_page(self) -> None:
         hit = self.selected_hit()

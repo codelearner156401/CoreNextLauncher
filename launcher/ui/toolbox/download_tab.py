@@ -304,6 +304,7 @@ class DownloadTab(QWidget):
             on_done=self._on_done,
             on_failed=self._on_failed,
             on_progress=self._on_progress,
+            busy=True,
         )
         task.finished.connect(self._on_task_finished)
         self._task = task

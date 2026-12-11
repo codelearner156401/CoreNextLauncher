@@ -464,6 +464,7 @@ class InstallPage(QWidget):
             on_done=self._on_repair_done,
             on_failed=self._on_repair_failed,
             on_progress=self._on_repair_progress,
+            busy=True,
         )
 
     def _on_repair_progress(self, message: str, done: int, total: int) -> None:

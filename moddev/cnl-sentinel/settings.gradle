@@ -1,0 +1,16 @@
+pluginManagement {
+    repositories {
+        maven {
+            name = 'Fabric'
+            url = 'https://maven.fabricmc.net/'
+        }
+        gradlePluginPortal()
+        maven {
+            name = 'Aliyun'
+            url = 'https://maven.aliyun.com/repository/central'
+        }
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'cnl-sentinel'

@@ -320,7 +320,13 @@ class MultiplayerPage(QWidget):
             )
 
         owner = self.parent() if isinstance(self.parent(), QWidget) else self
-        start_task(owner, work, on_done=self._download_done, on_failed=self._download_failed)
+        start_task(
+            owner,
+            work,
+            on_done=self._download_done,
+            on_failed=self._download_failed,
+            busy=True,
+        )
 
     def _download_done(self, core) -> None:
         self._busy = False

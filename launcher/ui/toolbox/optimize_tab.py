@@ -279,6 +279,7 @@ class OptimizeTab(QWidget):
             on_done=self._on_java_installed,
             on_failed=self._on_java_install_failed,
             on_progress=self._on_java_progress,
+            busy=True,
         )
 
     def _on_java_progress(self, message: str, done: int, total: int) -> None:
@@ -368,6 +369,7 @@ class OptimizeTab(QWidget):
             on_done=self._on_optimized,
             on_failed=self._on_optimize_failed,
             on_progress=self._on_optimize_progress,
+            busy=True,
         )
 
     def _on_optimize_progress(self, message: str, done: int, total: int) -> None:
