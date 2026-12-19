@@ -146,3 +146,17 @@ corenextlauncher_update_error.txt
 /pyinstaller-build*/
 _dl_*.txt
 _tmp_*.py
+
+# ---------------------------------------------------------------------------
+# 2.0.12：Mod 构建工具链（JDK / Gradle 缓存 / loom 检查产物，绝不入库）
+# ---------------------------------------------------------------------------
+/moddev/cnl-sentinel/.gradle/
+/moddev/cnl-sentinel/build/
+/moddev/gradle-home/
+/moddev/gradle/
+/moddev/jdk17/
+/moddev/jdk21/
+/moddev/loom-inspect/
+/moddev/run-gradle.bat
+/moddev/run-gradlew.bat
+/moddev/*.log
