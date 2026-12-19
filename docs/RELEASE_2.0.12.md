@@ -97,7 +97,7 @@
 - `tests/test_sentinel_fix.py` — 53 项：兼容矩阵、双 jar 元数据、无 API 拒绝、版本切换、自动禁用 marker、强制重装、批量开关排除。
 - `tests/test_regression_2_0_12.py` — 34 项：版本号、时光机滚动快照/恢复、Java 镜像候选/zip 路径安全、下载忙锁 UI、设置保存、真实退出码触发崩溃处理。
 - `tests/test_launch_smoke.py` — 10 项：真实 `mc_core.exe launch` + 假 Java mainClass；验证 guard 事件、cnl_port/cnl_death_port/cnl_token 传递、游戏参数、真实退出码 3。
-- `tests/cnl_guard_test.cpp` — 11 项：C++ UDP harness（INVALID_SOCKET、发送 death、收到 optimize、token、stop 时长）。
+- `tests/cnl_guard_test.cpp` — 10 项：C++ UDP harness（INVALID_SOCKET、发送 death、收到 optimize、token、stop 时长）。
 
 ---
 
@@ -110,7 +110,7 @@
 | `tests/test_multiplayer.py` | 47/47 PASS（联机模块不崩溃） |
 | `tests/test_regression_2_0_12.py` | 34/34 PASS（含下载页 Tab/按钮锁定、设置保存、时光机、版本号） |
 | `tests/test_launch_smoke.py` | 10/10 PASS（真实启动链路、guard 系统属性、exit_code） |
-| `build/cnl_guard_test.exe` | 11/11 PASS，stop 约 407ms |
+| `build/cnl_guard_test.exe` | 10/10 PASS，stop 约 409ms |
 | Fabric API 真实下载（1.20.1） | 成功 `fabric-api-0.92.13+1.20.1.jar`（2,137,259 B），约 48s（本机网络） |
 | 冻结版 `dist/CoreNextLauncher.exe` offscreen 启动 | 存活 10s 未崩溃，工作区/内核/工具初始化正常 |
 | 打包内容校验 | PyInstaller CArchive 中 `build\mc_core.exe` 与 `build/mc_core.exe` 字节一致；两枚 `cnl_sentinel-1.0.1+mc*.jar` 与 `launcher/resources/mods` 一致 |
