@@ -137,6 +137,6 @@
 - `dist/CoreNextLauncher_2.0.12_Fix.zip` — 单文件整包（zip 内 `CoreNextLauncher.exe`，deflate，沿用 2.0.11 Final 的格式）。
 - `dist/CoreNextLauncher.exe` — 同内容未压缩可执行文件。
 - SHA-256 见 `dist/CoreNextLauncher_2.0.12_Fix.zip.sha256.txt`：
-  - `CoreNextLauncher_2.0.12_Fix.zip`：`24176d523e09e58dd68af8cdedccea797e02b48b65ef615e9f3928cd1d725b7d`（65,774,891 B）
-  - zip 内 `CoreNextLauncher.exe`：`4faa71546c5b3fcea467b549d3bd3b57992699dac9942172df382c08ccd16864`（66,098,421 B）
+  - `CoreNextLauncher_2.0.12_Fix.zip`：`aa8514ceef8b3d5fbefb752da16604708ef1f9bb5c0e3c01a4e3ddc6a07e1f9b`（65,775,058 B）
+  - zip 内 `CoreNextLauncher.exe`：`c112655c9ffbf612d6306b9fc4069e240477e4e6a0fccec0d892a91d5389f095`（66,099,004 B）
 - 回滚基线：git tag `backup-before-2.0.12` → `f51126e`。

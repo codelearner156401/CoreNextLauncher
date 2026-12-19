@@ -203,18 +203,31 @@ def active_sentinel(game_dir: str | Path) -> list[Path]:
     ]
 
 
+def _is_fabric_api_jar(path: Path) -> bool:
+    """A real Fabric API jar carries the mod id ``fabric-api`` in its metadata.
+    Checking the id (not just the filename) avoids a third-party mod whose
+    name happens to contain "fabric-api" satisfying the prerequisite."""
+    meta = mods_service.read_mod_meta(path)
+    return str(meta.get("mod_id") or "").lower() == "fabric-api"
+
+
 def fabric_api_jar(game_dir: str | Path) -> Path | None:
-    """Active Fabric API jar, if any.  A filename match avoids opening every
-    jar in a large modpack; metadata is the fallback for renamed jars."""
+    """Active Fabric API jar, if any.  Filename candidates are tried first so a
+    large modpack does not require opening every jar; metadata is the fallback
+    for renamed jars."""
     folder = mods_service.mods_path(game_dir)
     if not folder.is_dir():
         return None
     try:
-        for path in folder.iterdir():
-            if not path.is_file():
-                continue
-            lowered = path.name.lower()
-            if lowered.endswith(".jar") and "fabric-api" in lowered:
+        candidates = sorted(
+            path
+            for path in folder.iterdir()
+            if path.is_file()
+            and path.name.lower().endswith(".jar")
+            and "fabric-api" in path.name.lower()
+        )
+        for path in candidates:
+            if _is_fabric_api_jar(path):
                 return path
     except OSError:
         return None
@@ -222,8 +235,7 @@ def fabric_api_jar(game_dir: str | Path) -> Path | None:
         for path in mods_service.list_mod_files(game_dir):
             if path.name.lower().endswith(mods_service.DISABLED_SUFFIX):
                 continue
-            meta = mods_service.read_mod_meta(path)
-            if str(meta.get("mod_id") or "").lower() == "fabric-api":
+            if _is_fabric_api_jar(path):
                 return path
     except Exception:  # noqa: BLE001 - scanning must never block launching
         return None
