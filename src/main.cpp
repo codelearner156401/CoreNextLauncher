@@ -65,15 +65,19 @@ int main(int argc, char** argv) {
 
             // v2.0.11 模块四: 动态 UDP 端口 + 16 位 Token + 内存监控 + 死亡监听。
             // optimize 端口交给 Java Mod 监听, death 端口 C++ 自己保留 socket。
+            // v2.0.12: guard setup is best-effort.  If any socket/随机数 step
+            // throws, launch proceeds without the guard rather than failing.
             cnl_guard::GuardContext guard;
-            guard.token = cnl_guard::random_token();
-            guard.death_fd = cnl_guard::bind_ephemeral_udp(guard.death_port);
-            {
+            try {
+                guard.token = cnl_guard::random_token();
+                guard.death_fd = cnl_guard::bind_ephemeral_udp(guard.death_port);
                 uint16_t optimize_port = 0;
                 cnl_guard::socket_handle probe =
                     cnl_guard::bind_ephemeral_udp(optimize_port);
                 guard.optimize_port = optimize_port;
                 cnl_guard::close_socket(probe);
+            } catch (...) {
+                guard.token.clear();
             }
             // 内存上限: 显式 Xmx 的 90%; "自动" 则按内核默认 Xmx 计算。
             long long xmx_mb = 0;
@@ -88,7 +92,8 @@ int main(int argc, char** argv) {
                 static_cast<size_t>(xmx_mb) * 9 / 10 * (1024 * 1024);
 
             std::vector<std::string> guard_props;
-            if (guard.death_fd >= 0 && guard.optimize_port != 0) {
+            if (!cnl_guard::invalid_socket(guard.death_fd) && guard.optimize_port != 0 &&
+                !guard.token.empty()) {
                 guard_props.push_back(
                     "-Dcnl_port=" + std::to_string(guard.optimize_port));
                 guard_props.push_back(
@@ -105,20 +110,30 @@ int main(int argc, char** argv) {
 
             std::function<void(void*)> on_started = [&](void* raw) {
 #ifdef _WIN32
-                if (raw == nullptr || guard.death_fd < 0) return;
-                auto* pi = static_cast<PROCESS_INFORMATION*>(raw);
-                guard.spawned_pid = pi->dwProcessId;
-                // v2.0.11 补充: 游戏提权 HIGH (JVM 子进程自动继承优先级)。
-                // 失败静默忽略: 优先级只是体验优化, 绝不能成为启动障碍。
-                SetPriorityClass(pi->hProcess, HIGH_PRIORITY_CLASS);
-                guard.job.attach(pi->dwProcessId);
-                cnl_guard::start(&guard);
-                event::emit({
-                    {"type", "cnl_guard"},
-                    {"optimize_port", guard.optimize_port},
-                    {"death_port", guard.death_port},
-                    {"mem_limit_mb", guard.mem_limit_bytes / (1024 * 1024)},
-                });
+                if (raw == nullptr || cnl_guard::invalid_socket(guard.death_fd) || guard.token.empty()) return;
+                try {
+                    auto* pi = static_cast<PROCESS_INFORMATION*>(raw);
+                    guard.spawned_pid = pi->dwProcessId;
+                    // v2.0.11 补充: 游戏提权 HIGH (JVM 子进程自动继承优先级)。
+                    // 失败静默忽略: 优先级只是体验优化, 绝不能成为启动障碍。
+                    SetPriorityClass(pi->hProcess, HIGH_PRIORITY_CLASS);
+                    guard.job.attach(pi->dwProcessId);
+                    if (cnl_guard::start(&guard)) {
+                        event::emit({
+                            {"type", "cnl_guard"},
+                            {"optimize_port", guard.optimize_port},
+                            {"death_port", guard.death_port},
+                            {"mem_limit_mb", guard.mem_limit_bytes / (1024 * 1024)},
+                        });
+                    } else {
+                        event::emit({
+                            {"type", "log"},
+                            {"text", "CNL 守护线程启动失败，已跳过（不影响游戏启动）"},
+                        });
+                    }
+                } catch (...) {
+                    // Guard failures must never abort the game launch.
+                }
 #else
                 (void)raw;
 #endif
@@ -126,7 +141,10 @@ int main(int argc, char** argv) {
 
             const fs::path cwd = game_dir.empty() ? mc_dir : game_dir;
             const int code = spawn_and_wait(argv_list, cwd, on_started);
-            cnl_guard::stop(&guard);
+            try {
+                cnl_guard::stop(&guard);
+            } catch (...) {
+            }
             event::done({{"exit_code", code}});
         } else if (cmd == "install") {
             fs::path mc_dir = input["mc_dir"].get<std::string>();

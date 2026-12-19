@@ -41,7 +41,7 @@ from .. import anim, theme
 from ..constants import APP_NAME, APP_VERSION
 from ..dev_state import DeveloperState
 from ..services import ai_diag, java_scan, jvm
-from ..services import mods as mods_service
+from ..services import sentinel as sentinel_service
 from . import palette
 from ._common import (
     _card,
@@ -129,6 +129,9 @@ class SettingsPage(QWidget):
         self._image_cache: dict[tuple, QPixmap] = {}
         self._preview_cache: dict[tuple, QPixmap] = {}
         self._image_stats = {"decode": 0, "scale": 0}
+        # v2.0.12: the version the sentinel status should describe (set by
+        # MainWindow whenever the version list selection changes).
+        self._current_version = ""
         self._warned_game_dir = ""
         self._build()
         self.apply_config(config)
@@ -588,6 +591,14 @@ class SettingsPage(QWidget):
     def set_game_dir(self, path: str) -> None:
         """Update the game directory field (used by the instance page)."""
         self.game_dir_edit.setText(str(path or ""))
+
+    def set_current_version(self, version_id: str) -> None:
+        """Refresh the sentinel card for the currently selected version."""
+        self._current_version = str(version_id or "")
+        self._refresh_interlink_status()
+
+    def refresh_sentinel_status(self) -> None:
+        self._refresh_interlink_status()
 
     def scan_java(self, silent: bool = False) -> None:
         if getattr(self, "_java_scanning", False):
@@ -1535,11 +1546,13 @@ class SettingsPage(QWidget):
         )
         row = QHBoxLayout()
         row.setSpacing(10)
-        self.interlink_check = QCheckBox("启用互联 Mod（游戏启动时自动部署到 mods/）")
+        self.interlink_check = QCheckBox("启用互联 Mod（启动时按版本自动检测并部署）")
         self.interlink_check.setChecked(False)
         self.interlink_check.setToolTip(
-            "关闭后启动游戏会自动移除 mods/ 中的 CNL Sentinel；\n"
-            "纯净/模组一键切换不会影响这个 Mod。"
+            "仅对 Fabric 版本的 1.20.1 / 1.21.1 自动部署对应版本的护航 Mod；\n"
+            "缺失 Fabric API 会自动补装，非 Fabric 或其它版本会跳过而不会强行注入。\n"
+            "游戏异常退出后会把它改名为 .jar.disabled，下次不再自动注入。\n"
+            "关闭后启动游戏会自动移除 CNL Sentinel；纯净/模组一键切换不会影响它。"
         )
         row.addWidget(self.interlink_check)
         row.addStretch(1)
@@ -1564,8 +1577,8 @@ class SettingsPage(QWidget):
         layout.addWidget(self.interlink_status)
 
         note = QLabel(
-            "要求：Minecraft 1.21.1 + Fabric + Java 21，其他版本会静默忽略。"
-            "Mod 已内置在安装包中，不需要额外下载。"
+            sentinel_service.describe_support()
+            + "。Mod 的两套版本资源已内置于安装包，启动时按版本选择，不需要额外下载。"
         )
         note.setObjectName("Hint")
         note.setWordWrap(True)
@@ -1576,48 +1589,77 @@ class SettingsPage(QWidget):
     def _refresh_interlink_status(self) -> None:
         if not hasattr(self, "interlink_status"):
             return
-        resource = mods_service.sentinel_resource()
-        if resource is None:
-            self.interlink_status.setText("未找到内置 Mod 资源（开发模式未构建时正常）。")
-            return
-        try:
-            size_kb = resource.stat().st_size / 1024
-        except OSError:
-            size_kb = 0.0
-        parts = [f"内置 Mod：{resource.name}（{size_kb:.1f} KB）"]
         game_dir = self._game_directory()
+        version_id = self._current_version or str(
+            getattr(self._config, "last_version", "") or ""
+        )
+        parts: list[str] = []
         if game_dir:
-            folder = mods_service.mods_path(game_dir)
-            active = folder / mods_service.SENTINEL_NAME
-            disabled = folder / (mods_service.SENTINEL_NAME + mods_service.DISABLED_SUFFIX)
-            if active.is_file():
-                parts.append(f"游戏目录：已安装 → {active}")
-            elif disabled.is_file():
-                parts.append("游戏目录：已禁用（.jar.disabled）")
+            info = sentinel_service.status(game_dir, version_id)
+            compat = info["compatibility"]
+            if compat.supported:
+                parts.append(
+                    f"当前版本 {compat.version_id}：Fabric + Minecraft {compat.mc_version}，支持"
+                )
+            elif version_id:
+                parts.append(compat.reason or "当前版本不受支持")
             else:
-                parts.append(f"游戏目录：未安装 → {active}")
+                parts.append("尚未选择 Minecraft 版本")
+            api = info["fabric_api"]
+            parts.append(
+                f"Fabric API：{api.name if api else '缺失（启动时自动补装）'}"
+            )
+            active = info["active"]
+            if active:
+                parts.append("mods/ 已激活：" + "、".join(p.name for p in active))
+            elif info["disabled"]:
+                parts.append(
+                    "mods/ 已禁用：" + "、".join(p.name for p in info["disabled"])
+                )
+            else:
+                parts.append("mods/ 中未部署")
+            if info["marker"]:
+                reason = str(info["marker"].get("reason") or "上次异常退出")
+                parts.append(f"自动禁用记录：{reason}（点“立即安装”可解除）")
         else:
-            parts.append("游戏目录：未设置")
+            parts.append("请先设置游戏目录")
         self.interlink_status.setText("；".join(parts))
 
     def _install_interlink(self) -> None:
         game_dir = self._game_directory()
+        version_id = self._current_version or str(
+            getattr(self._config, "last_version", "") or ""
+        )
         if not game_dir:
             self.interlink_status.setText("请先设置游戏目录，再安装互联 Mod。")
             return
-        result = mods_service.ensure_sentinel(game_dir)
-        if result is None:
-            self.interlink_status.setText("安装失败：未找到内置 Mod 资源。")
+        if not version_id:
+            self.interlink_status.setText("请先在版本库选择一个本版本，再安装互联 Mod。")
+            return
+        # Explicit click: force clears a crash marker, but still refuses an
+        # unsupported/non-Fabric version.  Fabric API is auto-fetched at launch.
+        result = sentinel_service.ensure_sentinel(
+            game_dir, version_id, force=True, require_fabric_api=False
+        )
+        if not result.installed:
+            self.interlink_check.setChecked(False)
+            self.interlink_status.setText(f"安装失败：{result.reason}")
             return
         self.interlink_check.setChecked(True)
-        self.interlink_status.setText(f"已安装到 {result}")
+        api_missing = sentinel_service.fabric_api_jar(game_dir) is None
+        extra = "；首次启动会自动补装 Fabric API" if api_missing else ""
+        self.interlink_status.setText(f"已安装到 {result.path}{extra}")
+        try:
+            self._config.interlink_mod = True
+        except Exception:
+            pass
 
     def _remove_interlink(self) -> None:
         game_dir = self._game_directory()
         if not game_dir:
             self.interlink_status.setText("请先设置游戏目录，再移除互联 Mod。")
             return
-        removed = mods_service.remove_sentinel(game_dir)
+        removed = sentinel_service.remove_sentinel(game_dir)
         self.interlink_check.setChecked(False)
         self.interlink_status.setText(
             "已从游戏目录移除。" if removed else "游戏目录中没有互联 Mod。"

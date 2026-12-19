@@ -43,12 +43,14 @@ from .services import (
     java_install,
     java_resolve,
     mod_preflight,
+    process_guard,
+    time_machine,
     update_feed,
 )
-from .services import mods as mods_service
-from .services import process_guard, time_machine
 from .services import backup as backup_service
 from .services import crash as crash_service
+from .services import mods as mods_service
+from .services import sentinel as sentinel_service
 from .theme import apply_acrylic, apply_theme, apply_window_effects
 from .ui.account_dialog import AccountDialog
 from .ui.crash_dialog import CrashDialog
@@ -180,6 +182,11 @@ class MainWindow(QMainWindow):
         self._stop_requested = False
         self._rollback_asked = False
         self._frozen_pids = []
+        # v2.0.12: per-session guesses that already failed, so a broken network
+        # cannot make launch retry Fabric API forever.
+        self._fabric_api_failed: set[str] = set()
+        self._last_launch_version = ""
+        self._game_exit_code: int | None = None
 
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -701,6 +708,7 @@ class MainWindow(QMainWindow):
         self.launch_sub.setText(f"{label} · 已安装")
         self.launch_sub.setToolTip(str(data.get("dir", "")))
         self.start_page.set_version(version_id, label)
+        self.settings_page.set_current_version(version_id)
         self.multiplayer_page.current_version = version_id
         resolved_dir = str(self._resolve_game_dir() or "")
         self.toolbox_page.set_game_dir(resolved_dir)
@@ -793,15 +801,81 @@ class MainWindow(QMainWindow):
         self._launch_game_dir = launch_game_dir
         if launch_game_dir != game_dir:
             self.log_page.log("info", f"版本隔离已启用：{launch_game_dir}")
-        # v2.0.11: 互联 Mod 由设置页独立管理; 启动时按开关部署/移除。
+        # v2.0.12: 护航 Mod 必须在版本检测 + Fabric API 检查之后才部署。
+        raw = data.get("raw") if isinstance(data.get("raw"), dict) else {}
         if getattr(self.config, "interlink_mod", False):
-            sentinel = mods_service.ensure_sentinel(launch_game_dir)
-            if sentinel is not None:
+            compat = sentinel_service.compatibility(game_dir, version_id, raw)
+            if compat.supported and sentinel_service.fabric_api_jar(launch_game_dir) is None:
+                key = f"{launch_game_dir}|{compat.mc_version}"
+                if key not in self._fabric_api_failed:
+                    self._preparing = True
+                    self.log_page.log(
+                        "muted",
+                        f"检测到 Minecraft {compat.mc_version} + Fabric，"
+                        "缺少 Fabric API，正在自动补装对应版本…",
+                    )
+
+                    def work(progress, cancelled):
+                        return sentinel_service.ensure_fabric_api(
+                            launch_game_dir, compat.mc_version
+                        )
+
+                    def on_done(path) -> None:
+                        self._preparing = False
+                        if path is None:
+                            self._fabric_api_failed.add(key)
+                            self.log_page.log(
+                                "warn",
+                                f"Fabric API（Minecraft {compat.mc_version}）自动补装失败，"
+                                "本次跳过护航 Mod 注入。",
+                            )
+                        else:
+                            self.log_page.log("success", f"Fabric API 已就绪：{path.name}")
+
+                    def on_failed(message: str) -> None:
+                        self._preparing = False
+                        self._fabric_api_failed.add(key)
+                        self.log_page.log(
+                            "warn", f"Fabric API 自动补装失败，本次跳过护航 Mod：{message}"
+                        )
+
+                    api_task = start_task(
+                        self,
+                        work,
+                        on_done=on_done,
+                        on_failed=on_failed,
+                        on_progress=lambda message, done, total: self.log_page.log(
+                            "muted", f"[Fabric API] {message}"
+                        ),
+                        busy=True,
+                    )
+
+                    def resume_launch() -> None:
+                        # Runs after Task's own cleanup (busy lock released),
+                        # otherwise the just-started launch's overlay/buttons
+                        # would be reset by the download task's cleanup.
+                        if not self._preparing:
+                            self.start_launch(server=server)
+
+                    api_task.finished.connect(resume_launch)
+                    return
                 self.log_page.log(
-                    "muted", f"CNL Sentinel 互联 Mod 已就绪：{sentinel.name}"
+                    "warn",
+                    f"Fabric API（Minecraft {compat.mc_version}）仍缺失，本次跳过护航 Mod 注入。",
                 )
+            deployment = sentinel_service.ensure_sentinel(
+                launch_game_dir, version_id, raw
+            )
+            if deployment.installed:
+                self.log_page.log(
+                    "muted",
+                    f"CNL Sentinel 已就绪：{deployment.path.name if deployment.path else ''}"
+                    f"（Minecraft {deployment.compatibility.mc_version if deployment.compatibility else '?'}）",
+                )
+            else:
+                self.log_page.log("warn", f"护航 Mod 未注入：{deployment.reason}")
         else:
-            if mods_service.remove_sentinel(launch_game_dir):
+            if sentinel_service.remove_sentinel(launch_game_dir):
                 self.log_page.log("muted", "已按设置移除 CNL Sentinel 互联 Mod")
         if not self._preflight_mods(launch_game_dir):
             return
@@ -952,7 +1026,11 @@ class MainWindow(QMainWindow):
 
     def _launch_now(self, payload: dict) -> None:
         self._preparing = False
+        self._last_launch_version = str(payload.get("version_id") or "")
         self._launch_started_at = time.time()
+        # v2.0.12: the kernel returns 0 after emitting the real game exit code
+        # in its "done" event, so remember that code for crash/rollback logic.
+        self._game_exit_code: int | None = None
         self._launch_reported = False
         self._stop_requested = False
         self._rollback_asked = False
@@ -1834,6 +1912,7 @@ class MainWindow(QMainWindow):
             data = event.get("data")
             if isinstance(data, dict) and "exit_code" in data:
                 code = int(data.get("exit_code", 0))
+                self._game_exit_code = code
                 if code == 0:
                     self.log_page.log("success", "游戏进程已正常退出（exit 0）")
                 elif code == -1:
@@ -1857,10 +1936,40 @@ class MainWindow(QMainWindow):
             else:
                 self.log_page.log("error", f"内核进程结束，退出码 {code}")
         self._set_running(False)
-        if code != 0:
+        # v2.0.12: `code` is the kernel's own return code (always 0 after a
+        # launch), while the game's real exit code arrives in the done event.
+        # Using the kernel code meant a game crash never reached this branch:
+        # no crash analysis, no rollback prompt, no sentinel auto-disable.
+        exit_code = self._game_exit_code if self._game_exit_code is not None else code
+        if exit_code != 0:
+            if not self._stop_requested and exit_code != -1:
+                # 注入后异常退出 -> 自动把护航 Mod 改名为 .disabled，
+                # 并用 marker 阻止下次自动注入。用户手动"立即安装"才会解除。
+                self._auto_disable_sentinel(f"游戏异常退出（exit {exit_code}）")
             QTimer.singleShot(600, self._analyze_crash_after_failure)
             if not self._stop_requested:
                 self._force_backup_then_offer("游戏异常退出")
+
+    def _auto_disable_sentinel(self, reason: str) -> None:
+        game_dir = self._current_game_dir()
+        if game_dir is None:
+            return
+        if not sentinel_service.active_sentinel(game_dir):
+            return
+        changed = sentinel_service.auto_disable(
+            game_dir, reason, version_id=self._last_launch_version
+        )
+        if not changed:
+            return
+        self.log_page.log(
+            "warn",
+            "检测到护航 Mod 注入后的异常退出，已自动将其改名为 .jar.disabled，"
+            "下次启动不再自动注入（可在 设置 → 互联 Mod 手动重新安装）。",
+        )
+        try:
+            self.settings_page.refresh_sentinel_status()
+        except Exception:
+            pass
 
     def _current_game_dir(self) -> Path | None:
         """Directory of the launch being diagnosed (isolation aware)."""
@@ -1888,6 +1997,10 @@ class MainWindow(QMainWindow):
             self.log_page.log(
                 "muted", "可疑 Mod：" + "、".join(analysis.suspect_mods)
             )
+        # If the kernel still exited 0 despite a fresh crash report, the report
+        # itself is enough evidence that the injected mod must be disabled.
+        if not self._stop_requested:
+            self._auto_disable_sentinel(f"检测到崩溃报告：{analysis.title}")
         dialog = CrashDialog(self, analysis, game_dir)
         self.run_dialog(dialog, "崩溃诊断")
 

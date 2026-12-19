@@ -2,11 +2,25 @@ plugins {
     id 'fabric-loom' version '1.10.5'
 }
 
-version = '1.0.0'
+// 2.0.12: one source tree, two Minecraft targets.  The launcher bundles one
+// jar per supported Minecraft version and picks the matching one at launch.
+//
+//   gradlew build -Pmc_version=1.20.1 -Pyarn_version=1.20.1+build.10 \
+//       -Pfabric_api_version=0.92.13+1.20.1 -Pjava_version=17
+//   gradlew build -Pmc_version=1.21.1 -Pyarn_version=1.21.1+build.3 \
+//       -Pfabric_api_version=0.116.19+1.21.1 -Pjava_version=21
+def mcVersion = (project.findProperty('mc_version') ?: '1.21.1').toString()
+def yarnVersion = (project.findProperty('yarn_version') ?: '1.21.1+build.3').toString()
+def fabricApiVersion = (project.findProperty('fabric_api_version') ?: '0.116.19+1.21.1').toString()
+def javaVersion = Integer.parseInt((project.findProperty('java_version') ?: '21').toString())
+
+version = '1.0.1'
 group = 'com.corenext.sentinel'
 
 base {
-    archivesName = 'cnl_sentinel'
+    // +mc<version> keeps the variants side by side in one mods/ folder; the
+    // launcher disables the variants that do not match the running game.
+    archivesName = "cnl_sentinel-${version}+mc${mcVersion}"
 }
 
 repositories {
@@ -22,23 +36,25 @@ repositories {
 }
 
 dependencies {
-    minecraft "com.mojang:minecraft:1.21.1"
-    mappings "net.fabricmc:yarn:1.21.1+build.3:v2"
+    minecraft "com.mojang:minecraft:${mcVersion}"
+    mappings "net.fabricmc:yarn:${yarnVersion}:v2"
     modImplementation "net.fabricmc:fabric-loader:0.16.14"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:0.116.19+1.21.1"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabricApiVersion}"
 }
 
 processResources {
     inputs.property 'version', project.version
+    inputs.property 'mc_version', mcVersion
+    inputs.property 'java_version', javaVersion
 
     filesMatching('fabric.mod.json') {
-        expand 'version': project.version
+        expand 'version': project.version, 'mc_version': mcVersion, 'java_version': javaVersion
     }
 }
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
+        languageVersion = JavaLanguageVersion.of(javaVersion)
     }
     withSourcesJar()
 }

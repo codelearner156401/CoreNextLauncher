@@ -208,9 +208,14 @@ def loader_of(version_id: str, raw: dict | None = None) -> str:
         for item in raw.get("libraries") or []
         if isinstance(item, dict)
     ]
+    # v2.0.12: LOADER_LIBRARIES uses manifest keys ("fabric-loader",
+    # "quilt-loader"); the plan/Modrinth loader names are "fabric"/"quilt".
+    # Returning the raw key made plan_for_launch() return None for every real
+    # Fabric/Quilt profile that declares its loader library.
+    loader_aliases = {"fabric-loader": "fabric", "quilt-loader": "quilt"}
     for prefix, loader in modpack.LOADER_LIBRARIES:
         if any(name.startswith(prefix) for name in libraries):
-            return loader
+            return loader_aliases.get(loader, loader)
     text = " ".join(
         str(part or "")
         for part in (version_id, raw.get("id"), raw.get("mainClass"), raw.get("inheritsFrom"))

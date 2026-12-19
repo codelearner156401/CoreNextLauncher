@@ -8,7 +8,6 @@ the launcher can enable and disable a mod by renaming ``foo.jar`` to
 from __future__ import annotations
 
 import json
-import shutil
 import tomllib
 import zipfile
 from dataclasses import dataclass, field
@@ -26,6 +25,21 @@ PLATFORM_MOD_IDS = {
 }
 
 DISABLED_SUFFIX = ".disabled"
+
+# 2.0.12: sentinel jars are named cnl_sentinel-<version>+mc<minecraft>.jar and
+# there is one per supported game version.  They must stay out of the user's
+# 纯净/模组 bulk toggle; sentinel.py owns selecting and deploying the variant.
+SENTINEL_PREFIX = "cnl_sentinel-"
+# The 2.0.11 jar kept around for migration: it must never count as a user mod.
+LEGACY_SENTINEL_NAME = "cnl_sentinel-1.0.0.jar"
+
+
+def is_sentinel_name(name: str) -> bool:
+    """True for every CNL Sentinel jar, active or renamed .disabled."""
+    lowered = str(name or "").lower()
+    return lowered.startswith(SENTINEL_PREFIX) and (
+        lowered.endswith(".jar") or lowered.endswith(".jar" + DISABLED_SUFFIX)
+    )
 
 
 @dataclass
@@ -479,7 +493,7 @@ def set_all_mods_enabled(game_dir: str | Path, enabled: bool) -> dict:
         return {"changed": 0, "conflicts": 0, "errors": 0}
     changed = conflicts = errors = 0
     for path in list_mod_files(game_dir):
-        if path.name == SENTINEL_NAME or path.name == SENTINEL_NAME + DISABLED_SUFFIX:
+        if is_sentinel_name(path.name):
             continue
         is_enabled = not path.name.lower().endswith(DISABLED_SUFFIX)
         if is_enabled == enabled:
@@ -512,65 +526,16 @@ def mods_enabled(game_dir: str | Path) -> bool:
         return any(
             path.is_file()
             and path.name.lower().endswith(".jar")
-            and path.name != SENTINEL_NAME
+            and not is_sentinel_name(path.name)
             for path in folder.iterdir()
         )
     except OSError:
         return False
 
 
-# v2.0.11 模块四：CNL Sentinel 守护 Mod（Fabric，随启动器资源一起打包）。
-SENTINEL_NAME = "cnl_sentinel-1.0.0.jar"
-
-
-def sentinel_resource() -> Path | None:
-    """Bundled sentinel JAR (source mode: repo root; frozen: ``_MEIPASS``)."""
-    from ..paths import app_root
-
-    candidate = app_root() / "launcher" / "resources" / "mods" / SENTINEL_NAME
-    return candidate if candidate.is_file() else None
-
-
-def ensure_sentinel(game_dir: str | Path) -> Path | None:
-    """Copy the bundled CNL Sentinel into ``mods/`` unconditionally.
-
-    由调用方决定要不要装 (config.interlink_mod)。Missing resource → ``None``
-    (dev tree without the built mod keeps working exactly like before)。
-    """
-    source = sentinel_resource()
-    if source is None:
-        return None
-    folder = mods_path(game_dir)
-    try:
-        folder.mkdir(parents=True, exist_ok=True)
-    except OSError:
-        return None
-    target = folder / SENTINEL_NAME
-    try:
-        if not target.is_file() or target.stat().st_size != source.stat().st_size:
-            shutil.copy2(source, target)
-    except OSError:
-        return None
-    return target
-
-
-def remove_sentinel(game_dir: str | Path) -> bool:
-    """Delete both the active and disabled sentinel JAR; True when removed."""
-    folder = mods_path(game_dir)
-    removed = False
-    for name in (SENTINEL_NAME, SENTINEL_NAME + DISABLED_SUFFIX):
-        try:
-            target = folder / name
-            if target.is_file():
-                target.unlink()
-                removed = True
-        except OSError:
-            continue
-    return removed
-
-
-# 兼容旧调用名: 启动器早期把"部署"叫 deploy_sentinel。
-deploy_sentinel = ensure_sentinel
+# 2.0.12: CNL Sentinel deployment/selection moved to services/sentinel.py.
+# The old unconditional ensure_sentinel() was the v2.0.11 bug: it copied a
+# 1.21.1 jar into every game directory regardless of loader/version/Fabric API.
 
 
 def toggle_mod(path: str | Path) -> Path:

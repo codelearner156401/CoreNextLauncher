@@ -26,24 +26,36 @@ public final class CnlUdpListener {
             socket = new DatagramSocket(port, InetAddress.getByName("127.0.0.1"));
             socket.setSoTimeout(SOCKET_TIMEOUT_MILLIS);
         } catch (Exception e) {
+            LOGGER.warn("[CNL Sentinel] could not bind UDP port {}: {}", port, e.toString());
             return;
         }
 
         Thread listener = new Thread(() -> receiveLoop(socket, token), "CNL Sentinel UDP Listener");
         listener.setDaemon(true);
         listener.start();
+        LOGGER.info("[CNL Sentinel] UDP listener started on 127.0.0.1:{}", port);
     }
 
     private static void receiveLoop(DatagramSocket socket, String token) {
         byte[] buffer = new byte[BUFFER_SIZE];
-        while (true) {
+        while (!socket.isClosed()) {
             DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
             try {
                 socket.receive(packet);
                 String line = new String(packet.getData(), packet.getOffset(), packet.getLength(), StandardCharsets.UTF_8).trim();
                 handleCommand(line, token);
             } catch (SocketTimeoutException ignored) {
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                if (socket.isClosed()) {
+                    return;
+                }
+                LOGGER.warn("[CNL Sentinel] UDP receive failed: {}", e.toString());
+                try {
+                    Thread.sleep(200L);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
             }
         }
     }

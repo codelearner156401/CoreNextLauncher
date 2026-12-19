@@ -28,7 +28,7 @@ ADOPTIUM_MIRRORS: tuple[str, ...] = (
 )
 
 
-def mirror_url(mirror: str, release: "JavaRelease") -> str:
+def mirror_url(mirror: str, release: JavaRelease) -> str:
     """Build the mirror URL for *release* from a mirror base URL."""
     return f"{mirror.rstrip('/')}/{release.major}/jdk/x64/windows/{release.filename}"
 
@@ -43,22 +43,26 @@ def _mirror_ready(url: str) -> bool:
         return False
 
 
-def _pick_download_url(
+def _download_candidates(
     release: JavaRelease,
     progress: StageCallback | None = None,
-) -> str:
-    """国内镜像优先（清华 → 阿里云），全部不可达再回到原始地址。
+) -> list[str]:
+    """国内镜像优先（清华 → 阿里云），最后回到 Adoptium 原始地址。
 
-    只探测不下载：探测通过后仍由 ``net.download`` 做 size + SHA-256 校验，
-    镜像内容与官方一致时校验一定通过；不一致时 net.download 会失败并报错。
+    v2.0.12: 探测通过只是“候选”，不是“已成功”。镜像返回 200 但内容不一致
+    （校验失败）或下载中途断流时，调用方会继续尝试下一个候选，而不是卡在
+    第一个镜像上直接失败。原始地址始终排在最后，保证总有官方回退。
     """
+    candidates: list[str] = []
     for mirror in ADOPTIUM_MIRRORS:
         url = mirror_url(mirror, release)
         if _mirror_ready(url):
             if progress:
                 progress(f"已命中镜像源 {mirror.rsplit('/', 1)[-1] or mirror}", 0, release.size)
-            return url
-    return release.url
+            candidates.append(url)
+    if release.url and release.url not in candidates:
+        candidates.append(release.url)
+    return candidates
 
 StageCallback = Callable[[str, int, int], None]
 CancelCallback = Callable[[], bool]
@@ -127,11 +131,16 @@ def resolve_release(major: int = 21, architecture: str | None = None) -> JavaRel
 
 def _safe_extract(archive: zipfile.ZipFile, target: Path) -> list[str]:
     target.mkdir(parents=True, exist_ok=True)
+    root = target.resolve()
     names = archive.namelist()
     for name in names:
         candidate = (target / name).resolve()
-        if not str(candidate).startswith(str(target.resolve())):
-            raise net.NetworkError("压缩包内包含非法路径，已停止解压")
+        # v2.0.12: relative_to() instead of startswith(): "C:/x-evil" starts
+        # with "C:/x" but is outside the target directory.
+        try:
+            candidate.relative_to(root)
+        except ValueError as exc:
+            raise net.NetworkError("压缩包内包含非法路径，已停止解压") from exc
     archive.extractall(target)
     return names
 
@@ -162,7 +171,6 @@ def install_java(
         progress(f"正在下载 {release.label}（{release.size / (1024 * 1024):.0f} MB）…", 0, release.size)
 
     last = {"done": 0, "total": release.size}
-    download_url = _pick_download_url(release, progress)
 
     def on_chunk(done: int, total: int) -> None:
         last["done"] = done
@@ -170,15 +178,31 @@ def install_java(
         if progress:
             progress("正在下载 Java 运行时…", done, last["total"])
 
-    net.download(
-        download_url,
-        archive_path,
-        expected_sha256=release.sha256 or None,
-        expected_size=release.size or None,
-        progress=on_chunk,
-        cancel=cancel,
-        timeout=120,
-    )
+    candidates = _download_candidates(release, progress)
+    last_error: Exception | None = None
+    for index, download_url in enumerate(candidates):
+        if cancel is not None and cancel():
+            raise net.NetworkError("已取消 Java 安装")
+        try:
+            net.download(
+                download_url,
+                archive_path,
+                expected_sha256=release.sha256 or None,
+                expected_size=release.size or None,
+                progress=on_chunk,
+                cancel=cancel,
+                timeout=120,
+            )
+            last_error = None
+            break
+        except Exception as exc:  # noqa: BLE001 - every failed source is retried
+            last_error = exc
+            if cancel is not None and cancel():
+                raise net.NetworkError("已取消 Java 安装") from exc
+            if progress and index + 1 < len(candidates):
+                progress(f"下载源校验/连接失败，切换下一个源：{exc}", 0, release.size)
+    if last_error is not None:
+        raise last_error
 
     if cancel is not None and cancel():
         archive_path.unlink(missing_ok=True)
