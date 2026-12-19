@@ -123,12 +123,12 @@
 
 - **26.2 Fabric**：`26.2` 是另一套年份版本，Fabric 官方元数据没有 Yarn 映射；本次不把 Mod 编译到 26.2，启动 26.2-Fabric 时会被兼容性门明确跳过（日志有提示），不会强行注入。想支持需单独适配 26.2 的映射与 API。
 - **自动安装 Fabric Loader**：本次只“检测”Fabric；原版 1.20.1 会跳过注回并写日志，不会偷偷把用户选的版本换成 Fabric 版本。用户需先在启动器/百宝箱安装 Fabric 后选择 `fabric-loader-…-1.20.1` 启动。这是为了不改变用户选择的启动目标。
-- **Fabric API 自适配**：检测按活动 mod id/文件名进行，不深入解析 Fabric API 内部的每一条子模组版本约束；如果玩家手改 jar 文件名或放错版本，仍可能由 Fabric 自己报错。自动下载由 Modrinth 按 `game_versions` + `loader=fabric` 精确筛选。
+- **Fabric API 自适配**：检测要求活动 jar 的 `fabric.mod.json` 里 `id == "fabric-api"`；文件名仅用于加速候选，不能单靠文件名通过。不深入解析 Fabric API 内部的每一条子模组版本约束；如果玩家手改 jar 内容或放错版本，仍可能由 Fabric 自己报错。自动下载由 Modrinth 按 `game_versions` + `loader=fabric` 精确筛选。
 - **任意异常退出都会禁用护航 Mod**：包括与 Mod 无关的崩溃；这是按“注入后崩溃优先保启动器稳定”的保守策略。需要手动在设置页重新安装，marker 才能解除。如果一版希望只对疑似 Mod 崩溃禁用，可后续调策略。
 - **UDP 优化实际内存效果**：Java 侧仍是 `System.gc()` 响应 optimize；没有做 JVM 堆参数动态调整。只保证链路可用、不阻塞，不保证所有场景都明显降内存。
 - **C++/Java 完整游戏兼容回归**：没有真实跑完 1.20.1/1.21.1 整局游戏与 Fabric 全链路（本机没有 1.21.1/1.20.1 Fabric 安装，也没有网络 Minecraft 正版会话）；已用真实内核启动假 Java 主类 + 真实 UDP harness + 真实 Fabric API 下载验证关键路径。需要玩家装好 Fabric 后实机再确认一次。
 - **时光机在游戏运行期间 zip 正在保存的世界**：原有主体逻辑未改（避免大改）；本次只修了“崩溃后回滚根本没触发”的调用链。
-- **Cloudflare Worker 的线上 JSON**：本次没有改远端 Worker（没有部署权限/接口），所以线上更新接口仍需手动把 `latest_version` 改到 `2.0.12` 并上传新包链接；本地已更新官网静态页到 2.0.12。 
+> 注：线上发布在 2026-12-19 晚已完成，见下一节。实际托管结构与早期设想不同：官网 `corenextlauncher.ccwu.cc` 是**仅静态资产的 Cloudflare Worker**（`corenextlauncher`），不是 Pages 项目；更新接口是另一个 Worker `cnl-software`。
 
 ---
 
@@ -140,3 +140,17 @@
   - `CoreNextLauncher_2.0.12_Fix.zip`：`aa8514ceef8b3d5fbefb752da16604708ef1f9bb5c0e3c01a4e3ddc6a07e1f9b`（65,775,058 B）
   - zip 内 `CoreNextLauncher.exe`：`c112655c9ffbf612d6306b9fc4069e240477e4e6a0fccec0d892a91d5389f095`（66,099,004 B）
 - 回滚基线：git tag `backup-before-2.0.12` → `f51126e`。
+
+---
+
+## 8. 线上发布记录（2026-12-19 晚）
+
+- **Git**：`main` 已推到 `origin`，代码 tag `v2.0.12` → `9b437f9`。
+- **GitHub Release**：已发布 `CoreNextLauncher v2.0.12 修复版`（Latest），tag `v2.0.12`，附件 `CoreNextLauncher_2.0.12_Fix.zip`（62.7 MB，SHA-256 与本地一致）。  
+  <https://github.com/codelearner156401/CoreNextLauncher/releases/tag/v2.0.12>
+- **蓝奏云**：zip 已上传到账号中的 `cnl` 文件夹；公开文件夹 `https://wwbix.lanzouu.com/b01i62i8qb`（提取码 `d6iq`）已能列出 `CoreNextLauncher_2.0.12_Fix.zip`（62.7 M）。旧 2.0.10 文件仍在，未删除。
+- **官网静态资产**：Cloudflare 账号 `635289ce770b15115e4efdeb2644367b` 的静态资产 Worker `corenextlauncher` 手动上传了 `website/` 的 4 个文件（index.html + assets/demo_*.png），新部署版本 `bb8bd819`；刷新 `https://corenextlauncher.ccwu.cc/` 后页面标题、hero 和更新日志均为 2.0.12。
+- **更新接口**：Worker `cnl-software` 的 `latest_version` 由旧的 `2.0.0-Beta` 更新到 `2.0.12`，`download_url` 仍为蓝奏云文件夹链接，`force_update` 仍为 `false`；Cloudflare Quick Edit 部署后的活动/最新版本为 `72502ce4`。  
+  <https://software.corenextlauncher.ccwu.cc> 实测返回 `{"latest_version":"2.0.12",...}`。
+- 操作前旧 Worker 代码备份在本地临时文件 `D:\dev\_cnl_worker_backup_before_2.0.12.js`（未提交，不属于发布包）。
+- 说明：这台机器直连 `workers.dev` / 自建域偶尔连接被重置，但 Cloudflare 控制台预览和自定义域 `https://software.corenextlauncher.ccwu.cc` 最终刷新均显示新 JSON；官网页面同样实测刷新成功。
