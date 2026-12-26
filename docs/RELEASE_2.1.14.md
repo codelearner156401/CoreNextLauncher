@@ -333,7 +333,7 @@ CMake 在 UNIX 会检查 `posix_spawn_file_actions_addchdir_np`；没有该符�
 
 ---
 
-# 阶段 4：法律/版本/网站文案收口（本地完成；线上发布待登录）
+# 阶段 4：法律/版本/网站文案与线上发布（已完成）
 
 日期：2026-12-26。起始 commit：`fa7e6bf`（阶段 2）。
 
@@ -369,19 +369,43 @@ CMake 在 UNIX 会检查 `posix_spawn_file_actions_addchdir_np`；没有该符�
 - 阶段 1/2 产品回归仍全部通过（selftest、sentinel 53、regression 34、multiplayer 47、launch 10、Windows fixes 46、platform 72、known-gaps 13、guard 10）。
 - `ruff check` 全部通过。
 
-## 线上发布状态（重要）
+## 线上发布状态（已完成，2026-12-26）
 
-2026-12-26 检查发布入口时，Edge 中原有发布会话均已失效：
+起初 Edge 中原有 GitHub/Cloudflare/蓝奏云发布会话均已失效；向主公说明后，主公重新登录并选择“已登录，继续发布”，随后完成以下全部发布并实测：
 
-- GitHub：`github.com/codelearner156401/CoreNextLauncher/releases` 显示 **Sign in**（当前 GitHub 未登录）；本机也没有已保存的 HTTPS GitHub 凭据。
-- Cloudflare：原 pinned tab 被重定向到 `dash.cloudflare.com/login?...`，账户会话已过期。
-- 蓝奏云：`wwbix.lanzouu.com/b01i62i8qb` 只显示公开提取码页且顶部是“登录”（未登录）；无法进入上传管理。
+### Git / GitHub Release
 
-因此以下 **尚未发生**，需要主公在此 Edge 中重新登录对应账号后才能继续：
+- `main`、`release/2.1.14` 均推到 `origin`，远端为 `33192064b0ef8c34a98a208d8eedf645e2d24ed3`。
+- 附注 tag `v2.1.14` 已推送（tag 对象 `d1f963d5fc52e9dfbd20d36454d72e3e8e0ac0c5`）。
+- GitHub Release 已发布：<https://github.com/codelearner156401/CoreNextLauncher/releases/tag/v2.1.14>
+  - 标题：`CoreNextLauncher v2.1.14 Windows 修复版`
+  - `draft=false`、`prerelease=false`、Latest。
+  - 唯一附件：`CoreNextLauncher_2.1.14_Windows_x64.zip`，47,113,195 B，state=uploaded。
+  - GitHub API 的 asset digest：`sha256:efd6c021e44feb6a116fd206360b617a9fa989ae198582fede36a25bb7d598db`（与本地一致）。
+  - 发布正文明确写“仅 Windows，Linux/macOS 尚未完成，不包含在本发布包”；含 onedir 解压运行提示、SHA-256、完整修复说明与验证结果。
+  - 过程中误连入的 `*.zip.sha256.txt` 已在发布前删除；API 最终只返回 1 个 zip 附件，无校验值文件混入。
+  - Release 下载 URL HEAD 实测 200，Content-Length 47,113,195。
 
-- 未创建 GitHub Release v2.1.14，未上传 47,113,195 B 的 zip（GitHub tag 也尚未推送）。
-- 未把新 zip 上传到蓝奏云 `cnl` 文件夹；线上下载仍是 2.0.12。
-- 未部署网站静态 Worker；`https://corenextlauncher.ccwu.cc/` 仍是 2.0.12 页面。
-- 未更新 `https://software.corenextlauncher.ccwu.cc/` 更新 JSON；它仍返回 `latest_version: 2.0.12`。
+### 蓝奏云
 
-本地网站已准备好 2.1.14 文案；**线上页面、Release、蓝奏云、更新接口都没有被改动**。不得把本阶段说成“已发布”。
+- 在已登录的蓝奏云文件管理器中进入 `cnl` 文件夹，上传 `CoreNextLauncher_2.1.14_Windows_x64.zip`（面板显示 44.93 M）。
+- 第一次上传到约 22% 失败（“成功0个，失败1个”），重试后成功；文件管理列表出现 `CoreNextLauncher_2.1.14_W...`，44.9 M，0 秒前。
+- 用公开文件夹 <https://wwbix.lanzouu.com/b01i62i8qb> + 提取码 `d6iq` 打开验证：列表首项为 `CoreNextLauncher_2.1.14_Windows_x64.zip`（44.9 M，8 分钟前）；旧 2.0.12/2.0.10/2.0_Beta 文件仍在，未删除。
+
+### 官网（Cloudflare 静态资产 Worker `corenextlauncher`）
+
+- 通过 Cloudflare 控制台“新部署 → 文件夹”上传 `website/` 的 4 个文件：`index.html` 与 `assets/demo_{inject,rollback,settings}.png`；浏览器确认“4 个文件”。
+- 旧活动版本 `bb8bd819` → 新部署活动版本 **`af980f7d`**（控制台部署列表显示“已手动部署 就绪”）。
+- 实测 `https://corenextlauncher.ccwu.cc/`：200、标题 `CoreNextLauncher 2.1.14`、含“Windows 修复版”“Linux/macOS 适配尚未完成”“GitHub Release”；3 张 PNG 资源均 200，字节数 387371 / 377884 / 547339 与本地一致。
+
+### 更新接口（Cloudflare Worker `cnl-software`）
+
+- 在 Worker 的代码编辑器中更新 JSON 数据后部署；旧活动版本 `72502ce4` → 新活动版本 **`7341bb9c`**（版本已保存、活动/最新）。
+- 实测 `https://software.corenextlauncher.ccwu.cc/`：200，`latest_version: "2.1.14"`、`force_update: false`、`download_url: "https://wwbix.lanzouu.com/b01i62i8qb"`，changelog 为 2.1.14 摘要（提到仅 Windows、Linux/macOS 尚未完成）。
+- 刚部署时无 cache-buster 请求短暂仍拿到旧 2.0.12；等待传播后多次请求均返回 2.1.14。
+
+### 发布边界
+
+- 这是 **Windows-only 2.1.14 发布**；阶段 3 未执行，Linux/macOS 适配器/安装包没有上线，也没有被官网或 Release 文案宣称可用。
+- 真实整局游戏启动、真实极限死亡 UDP 链路仍未实机验收（已在 Release/文档的已知限制中说明）。
+- 发布后官网、更新接口、GitHub Release、蓝奏云四者均已实际读取核对；无“未部署”遗留。
