@@ -330,3 +330,58 @@ CMake 在 UNIX 会检查 `posix_spawn_file_actions_addchdir_np`；没有该符�
 - 非 Windows UI 降级目前覆盖 SettingsPage 冻结/Sentinel/DPAPI 文案、`_freeze_background`、联机 Tab（按 easytier false 不添加）；尚待阶段 3 完整走一遍所有页面（如 EasyTier 内部、Java 安装、文件对话框）。
 - `/tests/test_2_1_14_platform_layer.py` 的 Windows 分支测试假定了 Windows 主机；Linux 分支的仿真断言已经写好，但尚未在 Linux 上跑过。
 - 阶段 2 未改实际游戏启动逻辑的 Windows 路径；未推送远端。官网/更新接口/Release 仍是 2.0.12（阶段 4 收口）。
+
+---
+
+# 阶段 4：法律/版本/网站文案收口（本地完成；线上发布待登录）
+
+日期：2026-12-26。起始 commit：`fa7e6bf`（阶段 2）。
+
+**范围说明：主公直接指示“4”，阶段 3（Linux/macOS Java 适配、真实打包与实机验证）未执行。**
+因此本阶段只把 **Windows 2.1.14** 作为对外候选发布内容；官网文案明确写出 Linux/macOS 适配尚未完成、不包含在本版发布包内。没有虚构 Linux/macOS 安装包。
+
+## 本阶段本地改动
+
+| 文件 | 改动 |
+|---|---|
+| `website/index.html` | 版本全面切到 2.1.14：title/meta、hero、下载按钮、GitHub Release 链接；文案改成“Windows 修复版”；覆盖更新日志为 2.1.14（时光机、冻结、内存、GitHub 下载、onedir 减负、跨平台边界、许可）；新增“完整解压 zip 后运行 CoreNextLauncher.exe”与“Linux/macOS 适配尚未完成、不包含在本版发布包内”的提示；主视觉 alt 不再声称是 2.1.14 新截图 |
+| `tests/test_2_1_14_release_artifacts.py` | 新增 28 项离线发布检查：三份许可证全文 SHA-256、MIT 保留、NOTICES onedir/bootloader、PyInstaller 条款、全局版本、README/网站版本与声明、zip 内外结构 |
+| `docs/RELEASE_2.1.14.md` | 追加阶段 4 记录与线上状态 |
+
+许可证/声明本身在阶段 1 已补齐；阶段 4 逐项验证：
+
+- `licenses/LGPL-3.0.txt`：7,652 B，SHA-256 `e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118`
+- `licenses/GPL-3.0.txt`：35,149 B，SHA-256 `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986`
+- `licenses/Apache-2.0.txt`：11,358 B，SHA-256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`
+- `LICENSE`（项目自身）保持 **MIT**；`THIRD_PARTY_NOTICES.md` 已说明 onedir Qt 动态库可替换、PyInstaller bootloader 例外条款，并打包 `licenses/PyInstaller/COPYING.txt`。
+
+## 发布包（仍为阶段 2 重建的 Windows onedir 包）
+
+- `dist/CoreNextLauncher_2.1.14_Windows_x64.zip`
+  - 47,113,195 B
+  - SHA-256 `efd6c021e44feb6a116fd206360b617a9fa989ae198582fede36a25bb7d598db`
+- 根目录：`CoreNextLauncher/CoreNextLauncher.exe` + `CoreNextLauncher/_internal/`（内含内核、Qt、许可、第三方声明）。
+- 阶段 4 未改产品源码/二进制，因此沿用同一 zip；无需重新打包。
+
+## 测试
+
+- `tests/test_2_1_14_release_artifacts.py` — **28/28 PASS**
+- 阶段 1/2 产品回归仍全部通过（selftest、sentinel 53、regression 34、multiplayer 47、launch 10、Windows fixes 46、platform 72、known-gaps 13、guard 10）。
+- `ruff check` 全部通过。
+
+## 线上发布状态（重要）
+
+2026-12-26 检查发布入口时，Edge 中原有发布会话均已失效：
+
+- GitHub：`github.com/codelearner156401/CoreNextLauncher/releases` 显示 **Sign in**（当前 GitHub 未登录）；本机也没有已保存的 HTTPS GitHub 凭据。
+- Cloudflare：原 pinned tab 被重定向到 `dash.cloudflare.com/login?...`，账户会话已过期。
+- 蓝奏云：`wwbix.lanzouu.com/b01i62i8qb` 只显示公开提取码页且顶部是“登录”（未登录）；无法进入上传管理。
+
+因此以下 **尚未发生**，需要主公在此 Edge 中重新登录对应账号后才能继续：
+
+- 未创建 GitHub Release v2.1.14，未上传 47,113,195 B 的 zip（GitHub tag 也尚未推送）。
+- 未把新 zip 上传到蓝奏云 `cnl` 文件夹；线上下载仍是 2.0.12。
+- 未部署网站静态 Worker；`https://corenextlauncher.ccwu.cc/` 仍是 2.0.12 页面。
+- 未更新 `https://software.corenextlauncher.ccwu.cc/` 更新 JSON；它仍返回 `latest_version: 2.0.12`。
+
+本地网站已准备好 2.1.14 文案；**线上页面、Release、蓝奏云、更新接口都没有被改动**。不得把本阶段说成“已发布”。
