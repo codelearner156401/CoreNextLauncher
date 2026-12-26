@@ -12,6 +12,7 @@
 #include "json.hpp"
 #include "common.hpp"
 #include "http.hpp"
+#include "natives.hpp"
 #include "version.hpp"
 
 namespace fs = std::filesystem;
@@ -191,16 +192,21 @@ inline void install_version(const fs::path& mc_dir, const std::string& requested
             }
 
             std::set<std::string> native_keys;
+            const std::string native_arch = native_arch_token();
             if (lib.contains("natives") && lib["natives"].is_object() &&
                 lib["natives"].contains(os_name())) {
                 std::string key = lib["natives"][os_name()].get<std::string>();
                 size_t pos = 0;
                 while ((pos = key.find("${arch}")) != std::string::npos) {
-                    key.replace(pos, 7, "64");
+                    key.replace(pos, 7, native_arch);
                 }
                 native_keys.insert(key);
             }
+            native_keys.insert(native_classifier_key());
+            // Legacy manifests use "natives-osx" on macOS and the generic
+            // "natives-windows"/"natives-linux" keys. Keep them as fallbacks.
             native_keys.insert("natives-" + os_name());
+            if (os_name() == "linux") native_keys.insert("natives-linux");
 
             if (downloads.contains("classifiers") && downloads["classifiers"].is_object()) {
                 for (const auto& key : native_keys) {

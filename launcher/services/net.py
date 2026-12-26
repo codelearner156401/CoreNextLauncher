@@ -12,6 +12,7 @@ import hashlib
 import http.client
 import json
 import os
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -20,7 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-USER_AGENT = "CoreNextLauncher/1.9.4 (Windows; Minecraft launcher)"
+USER_AGENT = f"CoreNextLauncher/2.1.14 ({sys.platform}; Minecraft launcher)"
 DEFAULT_TIMEOUT = 30.0
 DEFAULT_RETRIES = 3
 CHUNK = 256 * 1024

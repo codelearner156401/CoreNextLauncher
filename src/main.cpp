@@ -27,7 +27,35 @@ int main(int argc, char** argv) {
         json input = json::parse(ss.str());
         std::string osn = os_name();
 
-        if (cmd == "scan") {
+        if (cmd == "capabilities") {
+            // Single source of truth for platform gates.  The Python UI mirrors
+            // this matrix; the core is the authority on what it will actually
+            // execute (not just what the OS name suggests).
+#ifdef _WIN32
+            const bool is_windows = true;
+#else
+            const bool is_windows = false;
+#endif
+            event::done({
+                {"core_version", "2.1.14"},
+                {"os", osn},
+                {"arch", native_arch_token()},
+                {"version_scan", true},
+                {"download", true},
+                {"java_launch", true},
+                {"time_machine", true},
+                {"update_check", true},
+                {"basic_ui", true},
+                {"process_freeze", is_windows},
+                {"process_priority", is_windows},
+                {"memory_monitor", is_windows},
+                {"sentinel_injection", is_windows},
+                {"hardcore_death_udp", is_windows},
+                {"easytier", is_windows},
+                {"dpapi", is_windows},
+                {"java_auto_install", is_windows},
+            });
+        } else if (cmd == "scan") {
             fs::path mc_dir = input["mc_dir"].get<std::string>();
             fs::path vdir = mc_dir / "versions";
             json out = json::array();
@@ -63,11 +91,12 @@ int main(int argc, char** argv) {
             }
             const std::string max_mem = input.value("max_mem", "auto");
 
-            // v2.0.11 模块四: 动态 UDP 端口 + 16 位 Token + 内存监控 + 死亡监听。
-            // optimize 端口交给 Java Mod 监听, death 端口 C++ 自己保留 socket。
-            // v2.0.12: guard setup is best-effort.  If any socket/随机数 step
-            // throws, launch proceeds without the guard rather than failing.
+            // Windows-only guard: UDP memory monitor + hard-mode-death listener.
+            // Linux/macOS explicitly report these capabilities as unsupported
+            // and never bind the guard sockets or pass CNL JVM properties.
             cnl_guard::GuardContext guard;
+            std::vector<std::string> guard_props;
+#ifdef _WIN32
             try {
                 guard.token = cnl_guard::random_token();
                 guard.death_fd = cnl_guard::bind_ephemeral_udp(guard.death_port);
@@ -91,7 +120,6 @@ int main(int argc, char** argv) {
             guard.mem_limit_bytes =
                 static_cast<size_t>(xmx_mb) * 9 / 10 * (1024 * 1024);
 
-            std::vector<std::string> guard_props;
             if (!cnl_guard::invalid_socket(guard.death_fd) && guard.optimize_port != 0 &&
                 !guard.token.empty()) {
                 guard_props.push_back(
@@ -100,6 +128,7 @@ int main(int argc, char** argv) {
                     "-Dcnl_death_port=" + std::to_string(guard.death_port));
                 guard_props.push_back("-Dcnl_token=" + guard.token);
             }
+#endif
 
             auto argv_list = build_launch_command(
                 vjson, mc_dir, vid, input["account"],

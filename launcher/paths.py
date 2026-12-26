@@ -26,6 +26,8 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+from .platform.runtime import ensure_executable, kernel_binary_name
+
 WORKSPACE_NAME = "CoreNextLauncher"
 ENV_HOME = "CORENEXTLAUNCHER_HOME"
 
@@ -267,18 +269,19 @@ def workspace_writable() -> bool:
 
 def deploy_kernel() -> Path:
     """Copy the bundled C++ core into ``kernel/`` and return its path."""
-    target = kernel_dir() / "mc_core.exe"
+    name = kernel_binary_name()
+    target = kernel_dir() / name
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         _record_error(f"无法创建内核目录 {target.parent}：{exc}")
         return target
-    candidates = [app_root() / "build" / "mc_core.exe"]
+    candidates = [app_root() / "build" / name]
     # PyInstaller onefile: the bundled kernel lives inside the unpacked temp dir,
     # not next to the exe, so scanning/installing would silently find no kernel.
     bundled = getattr(sys, "_MEIPASS", "")
     if bundled:
-        candidates.append(Path(bundled) / "build" / "mc_core.exe")
+        candidates.append(Path(bundled) / "build" / name)
     source = next((item for item in candidates if item.is_file()), None)
     if source is None:
         return target
@@ -290,8 +293,10 @@ def deploy_kernel() -> Path:
                 target_stat.st_size == source_stat.st_size
                 and target_stat.st_mtime >= source_stat.st_mtime
             ):
+                ensure_executable(target)
                 return target
         shutil.copy2(source, target)
+        ensure_executable(target)
     except OSError as exc:
         _record_error(f"内核部署失败 {source} -> {target}：{exc}")
     return target
@@ -303,5 +308,5 @@ def core_path() -> Path:
     if path.is_file():
         return path
     # Source-mode fallback before the first deployment succeeds.
-    fallback = app_root() / "build" / "mc_core.exe"
+    fallback = app_root() / "build" / kernel_binary_name()
     return fallback if fallback.is_file() else path

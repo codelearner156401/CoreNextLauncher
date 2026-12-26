@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 from .. import anim, theme
 from ..constants import APP_NAME, APP_VERSION
 from ..dev_state import DeveloperState
+from ..platform import capabilities as platform_caps
 from ..services import ai_diag, java_scan, jvm
 from ..services import sentinel as sentinel_service
 from . import palette
@@ -109,9 +110,10 @@ class SettingsPage(QWidget):
     java_install_requested = Signal(int)
     log_requested = Signal(str, str)
 
-    def __init__(self, config, parent=None) -> None:
+    def __init__(self, config, parent=None, capabilities=None) -> None:
         super().__init__(parent)
         self._config = config
+        self.capabilities = capabilities or platform_caps.current()
         self._loading_settings = False
         self._offline_ack = False
         self._dev_unlocked = False
@@ -134,6 +136,7 @@ class SettingsPage(QWidget):
         self._current_version = ""
         self._warned_game_dir = ""
         self._build()
+        self.apply_platform_capabilities(self.capabilities)
         self.apply_config(config)
         QTimer.singleShot(300, lambda: self.scan_java(silent=True))
 
@@ -160,9 +163,12 @@ class SettingsPage(QWidget):
         layout.addWidget(self._build_jvm_card())
         layout.addWidget(self._build_account_card())
         layout.addWidget(self._build_appearance_card())
-        layout.addWidget(self._build_automation_card())
-        layout.addWidget(self._build_ai_card())
-        layout.addWidget(self._build_interlink_card())
+        self.automation_card = self._build_automation_card()
+        layout.addWidget(self.automation_card)
+        self.ai_card = self._build_ai_card()
+        layout.addWidget(self.ai_card)
+        self.interlink_card = self._build_interlink_card()
+        layout.addWidget(self.interlink_card)
         self.dev_card = self._build_developer_card()
         self.dev_card.hide()
         layout.addWidget(self.dev_card)
@@ -1445,6 +1451,49 @@ class SettingsPage(QWidget):
         if self._is_html_style():
             self._refresh_palette_preview()
 
+    def apply_platform_capabilities(self, capabilities=None) -> None:
+        """Hide/disable Windows-only controls on Linux/macOS with a clear hint.
+
+        Nothing here touches Win32 APIs; it only renders the Python capability
+        matrix (same feature names as C++ ``capabilities``).
+        """
+        caps = capabilities or getattr(self, "capabilities", None) or platform_caps.current()
+        self.capabilities = caps
+        freeze_ok = caps.supports("process_freeze")
+        if hasattr(self, "freeze_box"):
+            self.freeze_box.setVisible(freeze_ok)
+            self.freeze_unavailable_label.setVisible(not freeze_ok)
+            self.freeze_check.setEnabled(freeze_ok)
+            self.freeze_targets_edit.setEnabled(freeze_ok)
+            if not freeze_ok:
+                message = caps.unsupported_reason("process_freeze") or platform_caps.UNSUPPORTED_TEXT
+                self.freeze_unavailable_label.setText(message)
+                self.freeze_check.setToolTip(message)
+                self.freeze_targets_edit.setToolTip(message)
+
+        sentinel_ok = caps.supports("sentinel_injection")
+        if hasattr(self, "interlink_card"):
+            for name in ("interlink_check", "interlink_install_button", "interlink_remove_button"):
+                widget = getattr(self, name, None)
+                if widget is not None:
+                    widget.setEnabled(sentinel_ok)
+            if not sentinel_ok:
+                message = caps.unsupported_reason("sentinel_injection") or platform_caps.UNSUPPORTED_TEXT
+                self.interlink_status.setText(message)
+                self.interlink_card.setToolTip(message)
+
+        # The AI key card previously claimed Windows DPAPI unconditionally.
+        # Keep that truthful on platforms where dpapi is unavailable.
+        ai_card = getattr(self, "ai_card", None)
+        if ai_card is not None:
+            if caps.supports("dpapi"):
+                note = "密钥使用 Windows DPAPI 加密保存，不写入 launcher_config.json。"
+            else:
+                note = "当前平台暂不支持 Windows DPAPI；密钥仅保存在本地用户文件中（权限 600），不写入 launcher_config.json。"
+            if hasattr(self, "ai_storage_note"):
+                self.ai_storage_note.setText(note)
+            ai_card.setToolTip("" if caps.supports("dpapi") else note)
+
     def _build_automation_card(self) -> QFrame:
         card, layout = _card(
             "自动化",
@@ -1474,7 +1523,9 @@ class SettingsPage(QWidget):
         layout.addWidget(hint)
 
         # v2.0.11: 游戏运行时冻结用户指定的高占用后台程序, 退出时解冻。
-        freeze_row = QHBoxLayout()
+        self.freeze_box = QWidget()
+        freeze_row = QHBoxLayout(self.freeze_box)
+        freeze_row.setContentsMargins(0, 0, 0, 0)
         freeze_row.setSpacing(10)
         self.freeze_check = QCheckBox("游戏运行时冻结高占用后台程序")
         self.freeze_check.setChecked(False)
@@ -1491,14 +1542,19 @@ class SettingsPage(QWidget):
             "填写进程名（可省略 .exe）；留空表示不冻结任何进程。"
         )
         freeze_row.addWidget(self.freeze_targets_edit, 1)
-        layout.addLayout(freeze_row)
+        layout.addWidget(self.freeze_box)
+        self.freeze_unavailable_label = QLabel("进程冻结：当前平台暂不支持（仅 Windows）")
+        self.freeze_unavailable_label.setObjectName("Hint")
+        self.freeze_unavailable_label.setWordWrap(True)
+        self.freeze_unavailable_label.hide()
+        layout.addWidget(self.freeze_unavailable_label)
         return card
 
     def _build_ai_card(self) -> QFrame:
         card, layout = _card(
             "AI 诊断 · DeepSeek",
             "填入 DeepSeek API Key 后，可在「百宝箱 → 崩溃诊断」让 AI 结合完整日志分析。"
-            "密钥使用 Windows DPAPI 加密保存，不写入 launcher_config.json。",
+            "密钥不写入 launcher_config.json。",
         )
         row = QHBoxLayout()
         row.setSpacing(8)
@@ -1528,6 +1584,11 @@ class SettingsPage(QWidget):
         self.ai_status.setObjectName("AuthStatus")
         self.ai_status.setWordWrap(True)
         layout.addWidget(self.ai_status)
+
+        self.ai_storage_note = QLabel("密钥使用 Windows DPAPI 加密保存，不写入 launcher_config.json。")
+        self.ai_storage_note.setObjectName("Hint")
+        self.ai_storage_note.setWordWrap(True)
+        layout.addWidget(self.ai_storage_note)
 
         note = QLabel(
             "调用时会把 latest.log、崩溃报告、Mod 列表与 Java/内存设置发送到 api.deepseek.com；"
@@ -1589,6 +1650,12 @@ class SettingsPage(QWidget):
     def _refresh_interlink_status(self) -> None:
         if not hasattr(self, "interlink_status"):
             return
+        caps = getattr(self, "capabilities", None) or platform_caps.current()
+        if not caps.supports("sentinel_injection"):
+            self.interlink_status.setText(
+                caps.unsupported_reason("sentinel_injection") or platform_caps.UNSUPPORTED_TEXT
+            )
+            return
         game_dir = self._game_directory()
         version_id = self._current_version or str(
             getattr(self._config, "last_version", "") or ""
@@ -1626,6 +1693,12 @@ class SettingsPage(QWidget):
         self.interlink_status.setText("；".join(parts))
 
     def _install_interlink(self) -> None:
+        caps = getattr(self, "capabilities", None) or platform_caps.current()
+        if not caps.supports("sentinel_injection"):
+            self.interlink_status.setText(
+                caps.unsupported_reason("sentinel_injection") or platform_caps.UNSUPPORTED_TEXT
+            )
+            return
         game_dir = self._game_directory()
         version_id = self._current_version or str(
             getattr(self._config, "last_version", "") or ""
@@ -1655,6 +1728,12 @@ class SettingsPage(QWidget):
             pass
 
     def _remove_interlink(self) -> None:
+        caps = getattr(self, "capabilities", None) or platform_caps.current()
+        if not caps.supports("sentinel_injection"):
+            self.interlink_status.setText(
+                caps.unsupported_reason("sentinel_injection") or platform_caps.UNSUPPORTED_TEXT
+            )
+            return
         game_dir = self._game_directory()
         if not game_dir:
             self.interlink_status.setText("请先设置游戏目录，再移除互联 Mod。")

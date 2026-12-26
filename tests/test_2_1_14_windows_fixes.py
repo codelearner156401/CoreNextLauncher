@@ -300,12 +300,14 @@ def test_process_guard_real() -> None:
 
         # _freeze_background / _unfreeze_background integration with UI log.
         from launcher.main_window import MainWindow
+        from launcher.platform.capabilities import capabilities_for
 
         logs = _Log()
         fake = types.SimpleNamespace(
             config=types.SimpleNamespace(freeze_background=True, freeze_targets=probe_name),
             _frozen_pids=[],
             log_page=logs,
+            capabilities=capabilities_for("windows"),
         )
         MainWindow._freeze_background(fake)
         check("_freeze_background records PID", process.pid in fake._frozen_pids, fake._frozen_pids)

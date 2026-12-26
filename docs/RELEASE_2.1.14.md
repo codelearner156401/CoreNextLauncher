@@ -206,8 +206,7 @@ python -m PyInstaller packaging/windows/CoreNextLauncher.spec --noconfirm --clea
 
 结果：`build/win-2.1.14-dist/CoreNextLauncher/`（`CoreNextLauncher.exe` + `_internal/`），82 个文件，108.3 MiB；Qt6 DLL 从 13 个（含 Qml/Quick/Pdf/OpenGL/Network/VirtualKeyboard 等）裁到 4 个（Core/Gui/Widgets/Svg）；translations 从 99 个文件裁到 `qt_zh_CN.qm`、`qtbase_zh_CN.qm`。发布 zip：
 
-- `dist/CoreNextLauncher_2.1.14_Windows_x64.zip`：**47,098,103 B**，SHA-256 `bfe3c91de48621c1d48bec176785fc8c115f6819ee982a4185dfea6121ff2a40`
-- 对比 2.0.12 zip 65,775,058 B → 减少 18,676,955 B（约 28.4%）。
+- `dist/CoreNextLauncher_2.1.14_Windows_x64.zip`（阶段 1 时）：47,098,103 B；当前累计包已由阶段 2 重建，见下一节。
 - 对比：2.0.12 onefile exe 66,099,004 B；onedir 目录 108.3 MiB（未 UPX，目录形式体积必然更大；zip 压缩后更小）。
 
 离屏隔离工作区启动（`CORENEXTLAUNCHER_HOME` 临时目录 + `QT_QPA_PLATFORM=offscreen`）对比：
@@ -241,3 +240,93 @@ python -m PyInstaller packaging/windows/CoreNextLauncher.spec --noconfirm --clea
 - 进程冻结原始报告的“失效”场景仍缺用户真实目标名/日志，阶段 1 只修死因未复现时的结构问题和可观测性。
 - 版本号已在 `APP_VERSION` 和 README 更新；官网静态页、更新接口、GitHub Release、蓝奏云还没有发布 2.1.14（阶段 4 才统一发布）。
 - 未推送远端；本阶段改动待提交到 `release/2.1.14`。
+
+---
+
+# 阶段 2：C++ 平台层 + Python 能力门（已完成；Linux/macOS 尚未实机编译）
+
+日期：2026-12-26。起始 commit：`82abede`（阶段 1）。
+
+## 改动文件
+
+| 文件 | 改动 |
+|---|---|
+| `src/platform/process.hpp` | 新增平台 spawn 接口：argv 数组、cwd、on_started 回调；返回退出码（POSIX 信号→128+sig） |
+| `src/platform/process_win.cpp` | 从 `launch.hpp` 抽出原 `CreateProcessW` + Windows 参数转义 + `PROCESS_INFORMATION` 回调（Windows 行为保持不变） |
+| `src/platform/process_posix.cpp` | 新增 `posix_spawnp` + `posix_spawn_file_actions_addchdir_np` + `waitpid`（EINTR 重试）；完全不拼接 shell 命令；**未实机编译** |
+| `src/platform/memory.hpp/.cpp` | `memory_win.cpp` = GlobalMemoryStatusEx；`memory_posix.cpp` = Linux sysconf / macOS sysctl `hw.memsize` |
+| `src/jvm_opts.hpp` | `total_physical_mem_mb()` 改调平台层；未知时保守回落 4096，不再假报 8192；移除自有 windows.h |
+| `src/main.cpp` | 新增 `capabilities` 命令（JSON，与 Python 能力门同名）；guard 的 socket/mem-limit/JVM props 全在 `#ifdef _WIN32` 内，Linux/macOS 不创建死亡 UDP、不注入 CNL 属性 |
+| `src/launch.hpp` | 类路径分隔符按平台 `;`/`:`；launcher_version 2.1.14；移除自己的 Windows/POSIX spawn 实现，只使用 platform/process.hpp |
+| `src/natives.hpp` | 编译器目标架构 arm64/32/64；Linux→natives-linux/linux-arm64，macOS→natives-macos/macos-arm64（同时保留 legacy natives-osx 回退）；tar 解压改为 argv 式的 `cnl_platform::spawn_and_wait`，不再 std::system 拼命令 |
+| `src/install.hpp` | 原生库分类器复用 `native_arch_token/native_classifier_key`，`${arch}` 不再硬编码 "64" |
+| `CMakeLists.txt` | WIN32 走原静态 curl/OpenSSL；UNIX/macOS 走系统 FindCURL/OpenSSL + Threads；检测 `posix_spawn_file_actions_addchdir_np`，缺失时配置阶段拒绝构建；新增平台源码 |
+| `src/http.hpp`、`launcher/services/net.py` | User-Agent 升至 2.1.14（net.py 带平台名） |
+| `launcher/platform/__init__.py`、`capabilities.py` | 新增能力矩阵：Windows/Linux/macOS/未知平台；`supports()`、unsupported 文案、`from_core()` 只允许内核收窄不允许放宽、UnsupportedPlatformError |
+| `launcher/platform/runtime.py` | 新增 `kernel_binary_name()`（mc_core.exe / mc_core）、`ensure_executable()`（POSIX chmod +x）、`harden_private_file()`（POSIX 0600） |
+| `launcher/platform/win32_process.py` | 从 `process_guard` 抽出的 Windows-only ctypes 实现（只在 os.name=="nt" 导入） |
+| `launcher/services/process_guard.py` | 改为跨平台 facade；非 Windows 不 import WinDLL/ntdll，所有操作返回 unsupported 并填 failures，保留 `_kernel32` 别名仅 Windows |
+| `launcher/dpapi.py`、`launcher/account.py`、`launcher/secrets.py` | wintypes 仅 Windows 导入；非 Windows dpapi 标志 false，账号/密钥文件写后 chmod 0600（不再在配置里伪称 DPAPI） |
+| `launcher/paths.py`、`launcher/core_client.py` | 内核名/部署路径按平台 + chmod；POSIX Popen `start_new_session=True`，kill 用 `os.killpg(SIGKILL)` 杀掉 core+JVM 整个进程组；新增 `CoreClient.capabilities()`；超时/收尾也走 `_terminate_process()` |
+| `launcher/main_window.py` | 构造时读取能力矩阵；仅 Windows 添加「联机」Tab；Linux/macOS 启动跳过 Sentinel 注入/移除（有日志）；_freeze_background 在非 Windows 直接返回并记录 unsupported |
+| `launcher/ui/settings_page.py` | 接收能力矩阵；非 Windows 隐藏冻结控件并显示「当前平台暂不支持」提示；禁用 Sentinel 勾选/安装/移除按钮且状态条给 unsupported；修正 AI 卡 DPAPI 文案（非 Windows 显示本地受限文件 0600）；直接调用 install/remove 也拒绝 |
+| `tests/test_2_1_14_platform_layer.py` | 新增 72 项：矩阵、from_core 收窄、真实 Windows `mc_core capabilities`、runtime 命名、SettingsPage 降级、MainWindow freeze gate、process_guard facade |
+| `tests/test_2_1_14_windows_fixes.py` | 冻结 integration dummy 补 capabilities=Windows（测试向前兼容） |
+| `BUILD.md` | 明确告警：`setup.py` 内嵌模板已过期，不要运行，否则覆盖 src 新平台层/修复 |
+
+## 能力矩阵落地（Python 与 C++ capabilities 同名）
+
+- Windows：全部 true（含 process_freeze、process_priority、memory_monitor、sentinel_injection、hardcore_death_udp、easytier、dpapi、java_auto_install）。
+- Linux/macOS：version_scan、download、java_launch、time_machine、update_check、basic_ui = true；Windows-only 功能全部 false；easytier/dpapi false；**java_auto_install 暂 false**（platform Java runtime 适配留到阶段 3，不虚报已完成）。
+- 未知平台：全部 false。
+- C++ 真机输出（Windows 2026-12-26）：
+  `{"core_version":"2.1.14","os":"windows","arch":"64","process_freeze":true,...,"java_launch":true}`。
+- 非 Windows 的 C++ guard 仅通过 `#ifdef _WIN32` 被排除；`capabilities` 对应全 false。
+
+## 构建命令
+
+Windows（本机已实际成功）：
+
+```powershell
+cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j 4
+python -m PyInstaller packaging/windows/CoreNextLauncher.spec --noconfirm --clean `
+  --workpath build/win-2.1.14-work --distpath build/win-2.1.14-dist
+```
+
+Linux / macOS（**待阶段 3 实机验证；这台 Windows 没有可用 WSL/Docker，未执行**）：
+
+```bash
+# Linux: sudo apt install build-essential cmake ninja-build pkg-config libcurl4-openssl-dev libssl-dev zlib1g-dev
+cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-linux -j
+# macOS: brew install cmake ninja pkg-config curl openssl@3
+cmake -S . -B build-macos -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$(brew --prefix curl);$(brew --prefix openssl@3)" \
+  -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
+cmake --build build-macos -j
+```
+
+CMake 在 UNIX 会检查 `posix_spawn_file_actions_addchdir_np`；没有该符号（老 glibc）会在配置阶段失败，不会静默用错游戏 cwd。Linux 需 glibc ≥ 2.29，macOS 需 10.15+（待实机确认）。
+
+## 测试结果（2026-12-26，最终源码）
+
+- `build/mc_core.exe` Windows C++ 编译成功（新增 3 个平台 .cpp）。
+- `tests/test_2_1_14_platform_layer.py` — **72/72 PASS**（矩阵/降级/真实 Windows capabilities/SettingsPage/freeze gate）。
+- 既有全部回归：selftest ALL PASSED；sentinel 53/53；regression 34/34；multiplayer 47/47；launch smoke 10/10；C++ guard 10/10；known-gaps 13/13；windows fixes 46/46。
+- `ruff check launcher tests packaging tools/dev/baseline_2_1_14.py` — 全清。
+- 2.1.14 onedir 用阶段 2 的新 `mc_core.exe` 重建成功：82 文件，108.3 MiB；离屏启动存活，已部署内核 `capabilities` 输出 core_version 2.1.14。
+
+累计发布 zip（已含阶段 2）：
+
+- `dist/CoreNextLauncher_2.1.14_Windows_x64.zip`：**47,113,195 B**，SHA-256 `efd6c021e44feb6a116fd206360b617a9fa989ae198582fede36a25bb7d598db`
+- 相比 2.0.12 zip 65,775,058 B 减少约 28.4%。
+- `dist/CoreNextLauncher_2.1.14_Windows_x64.zip.sha256.txt` 同步更新。
+
+## 已知不支持 / 遗留（阶段 2 边界）
+
+- **Linux/macOS 没有实机编译和启动**：本机只有 Windows，WSL 没有可用发行版；POSIX 分支只做了代码级实现与 Windows 上的 Python 模拟能力门测试。阶段 2 不能宣称 Linux/macOS 已“可用”。
+- 阶段 3 还要做：Adoptium Linux/macOS tar.gz 下载与解压（Java 自动托管 false 当前）、Java 扫描 PATH/常见路径适配、Python `total_physical_memory_mb` 跨平台探测（C++ 已做）、其他 .exe 显示文案/文件对话框、Linux/macOS 实际打包、真正用 Java 启动。
+- 非 Windows UI 降级目前覆盖 SettingsPage 冻结/Sentinel/DPAPI 文案、`_freeze_background`、联机 Tab（按 easytier false 不添加）；尚待阶段 3 完整走一遍所有页面（如 EasyTier 内部、Java 安装、文件对话框）。
+- `/tests/test_2_1_14_platform_layer.py` 的 Windows 分支测试假定了 Windows 主机；Linux 分支的仿真断言已经写好，但尚未在 Linux 上跑过。
+- 阶段 2 未改实际游戏启动逻辑的 Windows 路径；未推送远端。官网/更新接口/Release 仍是 2.0.12（阶段 4 收口）。

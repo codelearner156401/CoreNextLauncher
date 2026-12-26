@@ -37,6 +37,7 @@ from .constants import DEFAULT_MS_CLIENT_ID, UPDATE_FEED_URL
 from .core_client import CoreClient
 from .java import normalize_java_path
 from .paths import ensure_workspace, logs_dir, workspace_root, workspace_writable
+from .platform import capabilities as platform_caps
 from .services import (
     account_refresh,
     isolation,
@@ -137,6 +138,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.client = client
         self.config = config
+        self.capabilities = platform_caps.current()
         set_inwindow_host(self)
         install_inwindow_hooks()
         install_input_hooks()
@@ -217,7 +219,7 @@ class MainWindow(QMainWindow):
         right.setSpacing(14)
         self.tabs = AnimatedTabView()
         self.start_page = StartPage()
-        self.settings_page = SettingsPage(config)
+        self.settings_page = SettingsPage(config, capabilities=self.capabilities)
         self.settings_page.apply_developer_state(self.dev_state)
         self.instance_page = InstancePage()
         self.instance_page.set_active_dir(config.game_dir)
@@ -230,7 +232,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.instance_page, "实例")
         self.tabs.addTab(self.install_page, "下载 / 安装")
         self.tabs.addTab(self.toolbox_page, "百宝箱")
-        self.tabs.addTab(self.multiplayer_page, "联机")
+        if self.capabilities.supports("easytier"):
+            self.tabs.addTab(self.multiplayer_page, "联机")
         self.tabs.addTab(self.log_page, "日志")
         self.tabs.addTab(self.settings_page, "设置")
         self.tabs.setCurrentIndex(0)
@@ -804,7 +807,8 @@ class MainWindow(QMainWindow):
             self.log_page.log("info", f"版本隔离已启用：{launch_game_dir}")
         # v2.0.12: 护航 Mod 必须在版本检测 + Fabric API 检查之后才部署。
         raw = data.get("raw") if isinstance(data.get("raw"), dict) else {}
-        if getattr(self.config, "interlink_mod", False):
+        sentinel_supported = self.capabilities.supports("sentinel_injection")
+        if sentinel_supported and getattr(self.config, "interlink_mod", False):
             compat = sentinel_service.compatibility(game_dir, version_id, raw)
             if compat.supported and sentinel_service.fabric_api_jar(launch_game_dir) is None:
                 key = f"{launch_game_dir}|{compat.mc_version}"
@@ -875,9 +879,13 @@ class MainWindow(QMainWindow):
                 )
             else:
                 self.log_page.log("warn", f"护航 Mod 未注入：{deployment.reason}")
-        else:
+        elif sentinel_supported:
             if sentinel_service.remove_sentinel(launch_game_dir):
                 self.log_page.log("muted", "已按设置移除 CNL Sentinel 互联 Mod")
+        elif getattr(self.config, "interlink_mod", False):
+            self.log_page.log(
+                "muted", "当前平台暂不支持 CNL Sentinel 互联 Mod，已跳过护航 Mod 注入。"
+            )
         if not self._preflight_mods(launch_game_dir):
             return
         # Startup hook, in this fixed order: optimize prompt → save backup →
@@ -1734,6 +1742,10 @@ class MainWindow(QMainWindow):
         纯兜底实现: 任何一步失败都只记 log, 绝不影响游戏启动。 但失败必须让
         用户看得见, 不再"勾了开关却静默没冻结"。
         """
+        if not self.capabilities.supports("process_freeze"):
+            if getattr(self.config, "freeze_background", False):
+                self.log_page.log("warn", "当前平台暂不支持进程冻结，已跳过。")
+            return
         try:
             enabled = bool(getattr(self.config, "freeze_background", False))
             targets = process_guard.parse_targets(

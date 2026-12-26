@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .dpapi import protect, unprotect
 from .paths import data_dir
+from .platform.runtime import harden_private_file
 
 SECRETS_PATH = data_dir() / "secrets.json"
 
@@ -41,7 +42,7 @@ def save_secret(name: str, value: str, path: Path = SECRETS_PATH) -> None:
     raw = _load_raw(path)
     if value:
         raw[name] = {
-            "dpapi": True,
+            "dpapi": os.name == "nt",
             "data": base64.b64encode(protect(value.encode("utf-8"))).decode("ascii"),
         }
     else:
@@ -49,7 +50,9 @@ def save_secret(name: str, value: str, path: Path = SECRETS_PATH) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    harden_private_file(tmp)
     os.replace(tmp, path)
+    harden_private_file(path)
 
 
 def clear_secret(name: str, path: Path = SECRETS_PATH) -> None:

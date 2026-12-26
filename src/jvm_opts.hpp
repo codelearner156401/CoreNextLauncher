@@ -9,9 +9,7 @@
 #include <system_error>
 #include <vector>
 #include "json.hpp"
-#ifdef _WIN32
-#include <windows.h>
-#endif
+#include "platform/memory.hpp"
 
 namespace fs = std::filesystem;
 
@@ -121,12 +119,10 @@ inline std::string normalize_java_path(const std::string& input) {
 }
 
 inline long long total_physical_mem_mb() {
-#ifdef _WIN32
-    MEMORYSTATUSEX st{};
-    st.dwLength = sizeof(st);
-    if (GlobalMemoryStatusEx(&st)) return st.ullTotalPhys / (1024 * 1024);
-#endif
-    return 8192;
+    const std::int64_t total = cnl_platform::total_physical_memory_mb();
+    // 0 means the OS probe failed. Stay conservative instead of pretending to
+    // be an 8 GiB machine (the old non-Windows hard-coded value).
+    return total > 0 ? static_cast<long long>(total) : 4096LL;
 }
 
 inline std::vector<std::string> build_jvm_opt_args(const std::string& mc_version,

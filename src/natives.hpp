@@ -5,6 +5,7 @@
 #include <set>
 #include <string>
 #include <system_error>
+#include "platform/process.hpp"
 #include "version.hpp"
 #ifdef _WIN32
 #include <windows.h>
@@ -34,7 +35,15 @@ inline std::string native_arch_token() {
             return "64";
     }
 #else
+    // Use the compiler target, not the launcher process bitness.  This matters
+    // for macOS arm64 and Linux aarch64 where x64 natives would fail to load.
+#if defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
+    return "arm64";
+#elif defined(__i386__) || defined(_M_IX86)
+    return "32";
+#else
     return "64";
+#endif
 #endif
 }
 
@@ -44,8 +53,14 @@ inline std::string native_classifier_key() {
     if (arch == "arm64") return "natives-windows-arm64";
     if (arch == "32") return "natives-windows-x86";
     return "natives-windows";
+#elif defined(__APPLE__)
+    const std::string arch = native_arch_token();
+    if (arch == "arm64") return "natives-macos-arm64";
+    return "natives-macos";
 #else
-    return "natives-" + os_name();
+    const std::string arch = native_arch_token();
+    if (arch == "arm64") return "natives-linux-arm64";
+    return "natives-linux";
 #endif
 }
 
@@ -126,10 +141,11 @@ inline fs::path extract_natives(const json& vjson, const fs::path& mc_dir,
             event::log("natives 文件缺失，无法解压：" + jar.filename().string());
             continue;
         }
-        // Windows 10+ ships bsdtar, which can extract zip/jar archives.
-        const std::string command =
-            "tar -xf \"" + jar.string() + "\" -C \"" + natives_dir.string() + "\"";
-        const int rc = std::system(command.c_str());
+        // Use argv (no shell string): Windows 10+ ships bsdtar and Linux/macOS
+        // ship tar, both accepting -xf/-C.  Paths with spaces/quotes are safe.
+        const std::vector<std::string> tar_argv = {
+            "tar", "-xf", jar.string(), "-C", natives_dir.string()};
+        const int rc = cnl_platform::spawn_and_wait(tar_argv, fs::path{});
         if (rc != 0) {
             event::log("natives 解压失败（" + std::to_string(rc) + "）：" + jar.filename().string());
         }

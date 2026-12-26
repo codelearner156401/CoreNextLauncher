@@ -1,19 +1,24 @@
 """Windows DPAPI helpers shared by the account and secret stores.
 
 Data protected here can only be decrypted by the same Windows user on the same
-machine.  On other platforms the functions are a transparent pass-through so
-the launcher still starts (only meaningful for development).
+machine. On Linux/macOS these helpers are a transparent pass-through; callers
+store the files with 0600 permissions and mark dpapi=false rather than
+pretending Windows encryption exists there.
 """
 
 from __future__ import annotations
 
 import ctypes
 import os
-from ctypes import wintypes
+
+if os.name == "nt":
+    from ctypes import wintypes
 
 
-class _DataBlob(ctypes.Structure):
-    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+    class _DataBlob(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+else:  # no Win32 types or ctypes.windll on Linux/macOS
+    _DataBlob = None
 
 
 def _dpapi(data: bytes, protect: bool) -> bytes:

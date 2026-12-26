@@ -11,13 +11,41 @@ endif()
 
 set(MC_THIRD_PARTY "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 
+if(WIN32)
+    set(CNL_PLATFORM_SOURCES
+        src/platform/process_win.cpp
+        src/platform/memory_win.cpp)
+else()
+    set(CNL_PLATFORM_SOURCES
+        src/platform/process_posix.cpp
+        src/platform/memory_posix.cpp)
+endif()
+
 # ---------------------------------------------------------------------------
 # libcurl: 静态库由 third_party/curl-install 提供（TLS 后端为 Windows Schannel，
 # 可直接使用系统证书库）。如需换回 vcpkg，只需删除下面的 list(PREPEND ...) 并
 # 用 vcpkg 安装 curl，然后重新配置即可；find_package 会优先使用 CONFIG 包。
 # ---------------------------------------------------------------------------
-list(PREPEND CMAKE_PREFIX_PATH "${MC_THIRD_PARTY}/curl-install")
-find_package(CURL CONFIG REQUIRED)
+if(WIN32)
+    list(PREPEND CMAKE_PREFIX_PATH "${MC_THIRD_PARTY}/curl-install")
+    find_package(CURL CONFIG REQUIRED)
+else()
+    # Linux/macOS use the system/cmake package (libcurl4-openssl-dev, brew curl).
+    # No vendored Windows .lib/config is required.
+    find_package(CURL REQUIRED)
+    find_package(Threads REQUIRED)
+    include(CheckSymbolExists)
+    if(UNIX AND NOT APPLE)
+        list(APPEND CMAKE_REQUIRED_DEFINITIONS -D_GNU_SOURCE)
+    endif()
+    check_symbol_exists(posix_spawn_file_actions_addchdir_np "spawn.h"
+                        CNL_HAVE_POSIX_SPAWN_CHDIR)
+    if(NOT CNL_HAVE_POSIX_SPAWN_CHDIR)
+        message(FATAL_ERROR
+            "需要 posix_spawn_file_actions_addchdir_np（现代 Linux glibc / macOS）。"
+            "当前 libc 不支持以 argv 方式设置游戏工作目录，拒绝构建以免启动时用错目录。")
+    endif()
+endif()
 message(STATUS "CURL: ${CURL_INCLUDE_DIRS}")
 
 # ---------------------------------------------------------------------------
@@ -25,7 +53,9 @@ message(STATUS "CURL: ${CURL_INCLUDE_DIRS}")
 # OpenSSL 安装到 CMake 能自动找到的位置。MinGW-w64 自带 OpenSSL 时通常位于
 # <MinGW 根目录>/opt。
 # ---------------------------------------------------------------------------
-set(OPENSSL_USE_STATIC_LIBS TRUE)
+if(WIN32)
+    set(OPENSSL_USE_STATIC_LIBS TRUE)
+endif()
 find_package(OpenSSL REQUIRED)
 message(STATUS "OpenSSL: ${OPENSSL_VERSION} (${OPENSSL_INCLUDE_DIR})")
 
@@ -37,13 +67,19 @@ if(NOT EXISTS "${MC_THIRD_PARTY}/json.hpp")
     message(FATAL_ERROR "缺少 ${MC_THIRD_PARTY}/json.hpp")
 endif()
 
-add_executable(mc_core src/main.cpp)
+add_executable(mc_core src/main.cpp ${CNL_PLATFORM_SOURCES})
 
 target_include_directories(mc_core PRIVATE "${MC_THIRD_PARTY}")
 target_link_libraries(mc_core PRIVATE CURL::libcurl OpenSSL::SSL OpenSSL::Crypto)
 
 if(WIN32)
     target_link_libraries(mc_core PRIVATE ws2_32 crypt32 bcrypt advapi32)
+else()
+    target_link_libraries(mc_core PRIVATE Threads::Threads)
+    target_compile_definitions(mc_core PRIVATE CNL_HAVE_POSIX_SPAWN_CHDIR=1)
+    if(UNIX AND NOT APPLE)
+        target_compile_definitions(mc_core PRIVATE _GNU_SOURCE)
+    endif()
 endif()
 
 # OpenSSL 3's EVP digest path references zlib in its static archive on this

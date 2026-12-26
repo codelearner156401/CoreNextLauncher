@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import threading
 from collections.abc import Callable, Iterator
@@ -24,9 +25,10 @@ from pathlib import Path
 from typing import Any
 
 from .paths import app_root, core_path
+from .platform.runtime import ensure_executable, kernel_binary_name
 
 PROJECT_ROOT = app_root()
-DEFAULT_EXE = PROJECT_ROOT / "build" / "mc_core.exe"
+DEFAULT_EXE = PROJECT_ROOT / "build" / kernel_binary_name()
 
 
 class CoreError(RuntimeError):
@@ -101,6 +103,21 @@ class CoreClient:
         except OSError:
             return 0
 
+    def capabilities(self, timeout: float = 5.0) -> dict[str, Any]:
+        """Return the kernel's OS/feature matrix (``done.data``).
+
+        An older kernel answers the unknown command with a synthetic OK; in
+        that case the dict has no ``os`` and callers fall back to the Python
+        capability matrix.
+        """
+        for event in self.call("capabilities", {}, timeout=timeout):
+            if event.get("type") == "done":
+                data = event.get("data")
+                return data if isinstance(data, dict) else {}
+            if event.get("type") == "error":
+                raise CoreError(str(event.get("message") or "内核 capabilities 失败"))
+        return {}
+
     # --------------------------------------------------------------- process
     def _check_available(self) -> None:
         if not self.available:
@@ -108,6 +125,12 @@ class CoreClient:
 
     def _popen(self, command: str) -> subprocess.Popen[str]:
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        posix_options: dict[str, object] = {}
+        if os.name != "nt":
+            # The core and its Java child share this new session/process group,
+            # so kill() can stop core+JVM instead of orphaning the game.
+            posix_options["start_new_session"] = True
+            ensure_executable(self.exe_path)
         return subprocess.Popen(
             [str(self.exe_path), command],
             stdin=subprocess.PIPE,
@@ -119,6 +142,7 @@ class CoreClient:
             bufsize=1,
             cwd=str(PROJECT_ROOT),
             creationflags=creationflags,
+            **posix_options,
         )
 
     def clone(self) -> CoreClient:
@@ -143,10 +167,21 @@ class CoreClient:
         with self._lock:
             proc = self._active_proc
         if proc is not None and proc.poll() is None:
+            self._terminate_process(proc)
+
+    @staticmethod
+    def _terminate_process(proc: subprocess.Popen[str]) -> None:
+        """Kill the whole job/group so a POSIX Java child is not orphaned."""
+        if os.name != "nt":
             try:
-                proc.kill()
-            except OSError:
+                os.killpg(proc.pid, signal.SIGKILL)
+                return
+            except (ProcessLookupError, PermissionError, OSError):
                 pass
+        try:
+            proc.kill()
+        except OSError:
+            pass
 
     # ------------------------------------------------------------ blocking
     def call(
@@ -166,7 +201,7 @@ class CoreClient:
                     timeout=timeout,
                 )
             except subprocess.TimeoutExpired:
-                proc.kill()
+                self._terminate_process(proc)
                 proc.communicate()
                 raise CoreError(f"内核命令 {command!r} 执行超时（{timeout:.0f}s）") from None
         finally:
@@ -225,7 +260,7 @@ class CoreClient:
             try:
                 proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
-                proc.kill()
+                self._terminate_process(proc)
                 proc.wait()
             reader.join(timeout=2)
             self.last_returncode = proc.returncode

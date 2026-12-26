@@ -7,13 +7,8 @@
 #include <vector>
 #include "jvm_opts.hpp"
 #include "natives.hpp"
+#include "platform/process.hpp"
 #include "version.hpp"
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
 
 namespace fs = std::filesystem;
 
@@ -44,7 +39,7 @@ inline std::vector<std::string> build_launch_command(const json& vjson, const fs
                                                      const std::vector<std::string>& extra_jvm_props = {}) {
     const fs::path game_root = game_dir.empty() ? mc_dir : game_dir;
     const std::string osn = os_name();
-    const std::string path_sep = ";";
+    const std::string path_sep = (osn == "windows") ? ";" : ":";
     std::vector<std::string> cp;
     for (auto& lib : vjson.value("libraries", json::array())) {
         if (lib.contains("rules") && !check_rules(lib["rules"])) continue;
@@ -76,7 +71,7 @@ inline std::vector<std::string> build_launch_command(const json& vjson, const fs
         {"${version_type}", vjson.value("type", "release")},
         {"${natives_directory}", fs::absolute(mc_dir / "versions" / vid / "natives").u8string()},
         {"${launcher_name}", "CoreNextLauncher"},
-        {"${launcher_version}", "1.9.4"},
+        {"${launcher_version}", "2.1.14"},
         {"${classpath}", classpath}};
     auto replace = [&](std::string s) {
         for (auto& [key, value] : ph) {
@@ -145,102 +140,4 @@ inline std::vector<std::string> build_launch_command(const json& vjson, const fs
     return cmd;
 }
 
-#ifdef _WIN32
-inline std::wstring utf8_to_wide(const std::string& text) {
-    if (text.empty()) return std::wstring();
-    UINT code_page = CP_UTF8;
-    DWORD flags = MB_ERR_INVALID_CHARS;
-    int size = MultiByteToWideChar(code_page, flags, text.data(), static_cast<int>(text.size()), nullptr, 0);
-    if (size <= 0) {
-        code_page = CP_ACP;
-        flags = 0;
-        size = MultiByteToWideChar(code_page, flags, text.data(), static_cast<int>(text.size()), nullptr, 0);
-    }
-    if (size <= 0) return std::wstring();
-    std::wstring out(static_cast<size_t>(size), L'\0');
-    MultiByteToWideChar(code_page, flags, text.data(), static_cast<int>(text.size()), out.data(), size);
-    return out;
-}
-
-// Quote every argument explicitly.  Windows paths must always be quoted so
-// spaces in "Program Files" / JDK roots and user directories are preserved.
-inline std::string quote_windows_arg(const std::string& arg) {
-    std::string out;
-    out.reserve(arg.size() + 2);
-    out.push_back('"');
-    size_t backslashes = 0;
-    for (char ch : arg) {
-        if (ch == '\\') {
-            ++backslashes;
-            continue;
-        }
-        if (ch == '"') {
-            out.append(backslashes * 2 + 1, '\\');
-            out.push_back('"');
-            backslashes = 0;
-            continue;
-        }
-        out.append(backslashes, '\\');
-        backslashes = 0;
-        out.push_back(ch);
-    }
-    out.append(backslashes * 2, '\\');
-    out.push_back('"');
-    return out;
-}
-#endif
-
-// *on_started* runs between CreateProcessW success and the blocking wait, so
-// callers can start guard threads while the game runs; it receives the
-// PROCESS_INFORMATION pointer on Windows and nullptr elsewhere.
-inline int spawn_and_wait(const std::vector<std::string>& cmd, const fs::path& cwd,
-                          const std::function<void(void*)>& on_started = {}) {
-    std::string cmdline;
-    for (const auto& arg : cmd) {
-        if (!cmdline.empty()) cmdline.push_back(' ');
-#ifdef _WIN32
-        cmdline += quote_windows_arg(arg);
-#else
-        cmdline += "\"" + arg + "\"";
-#endif
-    }
-#ifdef _WIN32
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    PROCESS_INFORMATION pi{};
-    std::wstring wide_cmd = utf8_to_wide(cmdline);
-    std::vector<wchar_t> buffer(wide_cmd.begin(), wide_cmd.end());
-    buffer.push_back(L'\0');
-    std::wstring wide_cwd;
-    if (!cwd.empty()) {
-        std::error_code ec;
-        const fs::path absolute = fs::absolute(cwd, ec);
-        wide_cwd = (ec ? cwd : absolute).wstring();
-    }
-    if (!CreateProcessW(nullptr, buffer.data(), nullptr, nullptr, TRUE, 0, nullptr,
-                        wide_cwd.empty() ? nullptr : wide_cwd.c_str(), &si, &pi)) {
-        return -1;
-    }
-    if (on_started) {
-        try {
-            on_started(&pi);
-        } catch (...) {
-            // 守护线程启动失败绝不能杀死游戏。
-        }
-    }
-    WaitForSingleObject(pi.hProcess, INFINITE);
-    DWORD code = 0;
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hProcess);
-    CloseHandle(pi.hThread);
-    return static_cast<int>(code);
-#else
-    if (on_started) {
-        try {
-            on_started(nullptr);
-        } catch (...) {
-        }
-    }
-    return std::system(cmdline.c_str());
-#endif
-}
+using cnl_platform::spawn_and_wait;

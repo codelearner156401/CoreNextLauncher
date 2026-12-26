@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .dpapi import protect, unprotect
 from .paths import data_dir
+from .platform.runtime import harden_private_file
 
 ACCOUNT_PATH = data_dir() / "account.json"
 
@@ -119,13 +120,15 @@ def save_account(account: Account, path: Path = ACCOUNT_PATH) -> None:
     protected = protect(payload)
     wrapper = {
         "version": 1,
-        "dpapi": True,
+        "dpapi": os.name == "nt",
         "data": base64.b64encode(protected).decode("ascii"),
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(wrapper, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    harden_private_file(tmp)
     os.replace(tmp, path)
+    harden_private_file(path)
 
 
 def clear_account(path: Path = ACCOUNT_PATH) -> None:
