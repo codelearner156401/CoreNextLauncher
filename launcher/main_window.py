@@ -181,6 +181,7 @@ class MainWindow(QMainWindow):
         self._time_machine_busy = False
         self._stop_requested = False
         self._rollback_asked = False
+        self._rollback_flow_active = False
         self._frozen_pids = []
         # v2.0.12: per-session guesses that already failed, so a broken network
         # cannot make launch retry Fabric API forever.
@@ -1034,21 +1035,30 @@ class MainWindow(QMainWindow):
         self._launch_reported = False
         self._stop_requested = False
         self._rollback_asked = False
+        self._rollback_flow_active = False
         self._time_machine_busy = False
         self._time_machine_timer.start()
         self._freeze_background()
         self.log_page.log("event", "已向 mc_core.exe 发送 launch 请求，等待内核事件…")
-        worker = LaunchWorker(self.client, payload, self)
-        worker.event.connect(self._on_core_event)
-        worker.finished_with.connect(self._on_launch_finished)
-        worker.failed.connect(self._on_launch_failed)
-        worker.finished.connect(lambda: self._launch_worker_finished(worker))
-        self._launch_worker = worker
-        self._launch_overlay_active = True
-        if hasattr(self, "loading_overlay"):
-            self.loading_overlay.show_loading("正在启动游戏…")
-        self._set_running(True)
-        worker.start()
+        try:
+            worker = LaunchWorker(self.client, payload, self)
+            worker.event.connect(self._on_core_event)
+            worker.finished_with.connect(self._on_launch_finished)
+            worker.failed.connect(self._on_launch_failed)
+            worker.finished.connect(lambda: self._launch_worker_finished(worker))
+            self._launch_worker = worker
+            self._launch_overlay_active = True
+            if hasattr(self, "loading_overlay"):
+                self.loading_overlay.show_loading("正在启动游戏…")
+            self._set_running(True)
+            worker.start()
+        except Exception as exc:  # noqa: BLE001 - never leave frozen apps behind
+            self._time_machine_timer.stop()
+            self._unfreeze_background()
+            self._launch_overlay_active = False
+            self._launch_worker = None
+            self.log_page.log("error", f"启动游戏线程失败，已恢复后台进程：{exc}")
+            self._set_running(False)
 
     # --------------------------------------------------------- auto java setup
     def _offer_java_install(
@@ -1721,22 +1731,44 @@ class MainWindow(QMainWindow):
     def _freeze_background(self) -> None:
         """Suspend user-selected high-occupancy programs while the game runs.
 
-        纯兜底实现: 任何一步失败都只记 warn 日志, 绝不影响游戏启动。
+        纯兜底实现: 任何一步失败都只记 log, 绝不影响游戏启动。 但失败必须让
+        用户看得见, 不再"勾了开关却静默没冻结"。
         """
         try:
             enabled = bool(getattr(self.config, "freeze_background", False))
             targets = process_guard.parse_targets(
                 str(getattr(self.config, "freeze_targets", "") or "")
             )
-            if not enabled or not targets:
+            if not enabled:
                 return
-            pids = process_guard.suspend_targets(targets)
+            if not targets:
+                self.log_page.log(
+                    "warn",
+                    "已勾选进程冻结，但未填写目标进程名，本次没有冻结任何程序。",
+                )
+                return
+            if self._frozen_pids:
+                self.log_page.log("warn", "已有被冻结的后台进程，跳过重复冻结。")
+                return
+            failures: list[str] = []
+            pids = process_guard.suspend_targets(targets, failures=failures)
             self._frozen_pids = pids
             if pids:
                 names = process_guard.names_for(pids)
                 self.log_page.log(
                     "event",
                     f"已冻结 {len(pids)} 个后台进程：" + "、".join(names[:8]),
+                )
+            else:
+                self.log_page.log(
+                    "warn",
+                    "后台进程冻结未生效：没有找到可挂起的目标进程（"
+                    + "、".join(targets[:8])
+                    + "）。",
+                )
+            if failures:
+                self.log_page.log(
+                    "warn", "部分进程冻结失败：" + "；".join(failures[:5])
                 )
         except Exception as exc:  # noqa: BLE001 - 兜底, 绝不能打断启动
             self.log_page.log("warn", f"后台程序冻结失败（不影响启动）：{exc}")
@@ -1747,20 +1779,46 @@ class MainWindow(QMainWindow):
         if not pids:
             return
         try:
-            resumed = process_guard.resume_pids(pids)
+            failures: list[str] = []
+            resumed = process_guard.resume_pids(pids, failures=failures)
             if resumed:
                 self.log_page.log("event", f"已解冻 {resumed} 个后台进程")
+            if resumed < len(pids):
+                self.log_page.log(
+                    "warn",
+                    f"有 {len(pids) - resumed} 个后台进程未能解冻；"
+                    "若它们已退出可忽略，否则请在任务管理器检查。",
+                )
+            if failures:
+                self.log_page.log(
+                    "warn", "部分进程解冻失败：" + "；".join(failures[:5])
+                )
         except Exception as exc:  # noqa: BLE001 - 解冻失败也不能抛出
             self.log_page.log("warn", f"后台程序解冻失败：{exc}")
 
     # ------------------------------------------------------- 5 分钟时光机
+    def _time_machine_game_dir(self) -> Path | None:
+        """Canonical game directory shared by snapshot, lookup and rollback."""
+        game_dir = self._launch_game_dir
+        if game_dir is None:
+            return None
+        path = Path(game_dir).expanduser()
+        return time_machine.resolve_game_dir(path) if path.is_dir() else None
+
+    def _report_time_machine_error(self, message: str, *, dialog: bool = True) -> None:
+        """Never hide a time-machine failure behind a silent background thread."""
+        self.log_page.log("error", message)
+        if dialog:
+            QMessageBox.warning(self, "存档时光机", message)
+
     def _time_machine_tick(self) -> None:
         """Periodic silent snapshot while the game runs (300 s)."""
-        game_dir = self._launch_game_dir
-        if game_dir is None or not Path(game_dir).is_dir():
+        game_dir = self._time_machine_game_dir()
+        if game_dir is None:
             self._time_machine_timer.stop()
+            self.log_page.log("warn", "时光机：当前启动目录不可用，已停止定时快照。")
             return
-        if self._time_machine_busy:
+        if self._time_machine_busy or self._rollback_flow_active:
             return
         self._time_machine_busy = True
 
@@ -1783,27 +1841,46 @@ class MainWindow(QMainWindow):
 
     def _on_time_machine_failed(self, message: str) -> None:
         self._time_machine_busy = False
-        self.log_page.log("warn", f"时光机备份失败：{message}")
+        self._report_time_machine_error(f"时光机定时快照失败：{message}", dialog=False)
 
     def _force_backup_then_offer(self, reason: str) -> None:
-        """Crash path: immediate snapshot into the rolling slot, then ask."""
-        game_dir = self._launch_game_dir
-        if game_dir is None or not Path(game_dir).is_dir():
+        """Force a snapshot and only prompt for rollback after it succeeds.
+
+        The worker is asynchronous (compress must not block the UI), but the
+        order is strict: snapshot completes first, dialog comes second.  The
+        service lock also waits for an already-running periodic snapshot.
+        """
+        if self._rollback_asked or self._rollback_flow_active:
             return
+        game_dir = self._time_machine_game_dir()
+        if game_dir is None:
+            self._report_time_machine_error(
+                f"{reason}：无法定位当前游戏的存档目录，未创建强制快照，也不会自动回滚。"
+            )
+            return
+        self._rollback_flow_active = True
 
         def work(progress, cancelled):
             return time_machine.snapshot(game_dir, crash=True)
 
         def on_done(info) -> None:
-            if info is not None:
-                self.log_page.log(
-                    "warn", f"时光机：已强制保留崩溃现场（{time_machine.describe(info)}）"
+            self._rollback_flow_active = False
+            if info is None:
+                self._report_time_machine_error(
+                    f"{reason}：没有可备份的存档（saves 为空），未创建最新快照，"
+                    "本次不会自动弹出回滚。"
                 )
+                return
+            self.log_page.log(
+                "warn", f"时光机：已强制保留崩溃现场（{time_machine.describe(info)}）"
+            )
             self._offer_rollback(reason)
 
         def on_failed(message: str) -> None:
-            self.log_page.log("warn", f"崩溃快照失败：{message}")
-            self._offer_rollback(reason)
+            self._rollback_flow_active = False
+            self._report_time_machine_error(
+                f"{reason}：强制快照失败，未自动弹出回滚。{message}"
+            )
 
         start_task(self, work, on_done=on_done, on_failed=on_failed)
 
@@ -1811,15 +1888,19 @@ class MainWindow(QMainWindow):
         """Ask whether to restore the newest pre-crash snapshot."""
         if self._rollback_asked:
             return
-        self._rollback_asked = True
-        game_dir = self._launch_game_dir
-        if game_dir is None or not Path(game_dir).is_dir():
-            self.log_page.log("warn", "没有可回滚的存档快照。")
+        game_dir = self._time_machine_game_dir()
+        if game_dir is None:
+            self._report_time_machine_error("没有可回滚的存档快照：当前启动目录不可用。")
             return
-        candidate = time_machine.latest_rollback(game_dir)
+        try:
+            candidate = time_machine.latest_rollback(game_dir)
+        except Exception as exc:  # noqa: BLE001 - corrupt manifest must be visible
+            self._report_time_machine_error(f"无法读取时光机快照：{exc}")
+            return
         if candidate is None:
-            self.log_page.log("warn", "时光机里还没有可用的回滚快照，无法回滚。")
+            self._report_time_machine_error("时光机里还没有可用的回滚快照，无法回滚。")
             return
+        self._rollback_asked = True
         answer = QMessageBox.question(
             self,
             "存档时光机",
@@ -1900,7 +1981,7 @@ class MainWindow(QMainWindow):
             )
         elif etype == "cnl_death":
             self.log_page.log("error", "[CNL] 单人极限模式死亡，守护 Mod 已上报。")
-            self._offer_rollback("单人极限模式死亡")
+            self._force_backup_then_offer("单人极限模式死亡")
         elif etype == "raw":
             # Java inherits mc_core's stdout; show game console output as plain
             # text instead of dumping a JSON wrapper for every line.

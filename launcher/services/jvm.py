@@ -68,9 +68,25 @@ def preset_for_args(args: list[str]) -> str:
 
 
 def recommend_memory(total_mb: int) -> MemoryAdvice:
-    """Pick a safe Xmx/Xms pair from the installed physical memory."""
-    total = max(2048, int(total_mb))
-    if total <= 8192:
+    """Pick a safe Xmx/Xms pair from the installed physical memory.
+
+    Low-memory machines get a real 25% (at least 512 MB) reserve for Windows,
+    the desktop and the GPU driver instead of the old 2 GB hard floor.  The
+    existing 4 GB+ tiers are kept unchanged so established setups are not
+    silently re-tuned.
+    """
+    total = int(total_mb)
+    if total <= 0:
+        # Unknown memory is common on platforms without a probe yet.  Stay
+        # conservative rather than assuming a 16 GB desktop.
+        total = 1024
+    if total < 1024:
+        max_mb = max(128, (total // 2 // 64) * 64)
+    elif total < 4096:
+        reserve_mb = max(512, total // 4)
+        usable_mb = max(256, total - reserve_mb)
+        max_mb = min(4096, (usable_mb // 128) * 128)
+    elif total <= 8192:
         max_mb = min(4096, max(2048, total // 2))
     elif total <= 16384:
         max_mb = 6144
@@ -78,8 +94,8 @@ def recommend_memory(total_mb: int) -> MemoryAdvice:
         max_mb = 8192
     else:
         max_mb = min(16384, (total // 2 // 512) * 512)
-    max_mb = max(2048, max_mb)
-    min_mb = max(1024, min(max_mb // 4, 4096))
+    min_mb = max(1024 if max_mb >= 2048 else 128, min(max_mb // 4, 4096))
+    min_mb = min(min_mb, max_mb)
     reason = (
         f"检测到物理内存 {total / 1024:.1f} GB："
         f"建议 Xmx {max_mb} MB / Xms {min_mb} MB，为系统、显卡与其他程序预留空间。"

@@ -129,3 +129,115 @@ $env:QT_QPA_PLATFORM = "offscreen"
 - 回到 2.0.12 基线：`git switch main` 或 `git switch release/2.1.14` 后 `git reset --hard 45b0cd4`（或直接基于 tag `v2.0.12` / `baseline-2.1.14` 开新分支）。
 - 阶段 0 新文件：`docs/RELEASE_2.1.14.md`、`docs/baseline_2_1_14.json`、`tools/dev/baseline_2_1_14.py`、`tests/test_2_1_14_known_gaps.py`。
 - 阶段 0 未推送远端；`main` 仍是 `45b0cd4`。
+
+---
+
+# 阶段 1：Windows 2.1.14 修复与 onedir 打包（已完成）
+
+日期：2026-12-26。起始 commit：`d8bdd4a`（阶段 0）。
+
+## 许可决策
+
+主公确认：**维持项目自身 MIT**；PySide6/Qt 继续按 LGPLv3（不换 PyQt）。已补齐：
+
+- `licenses/LGPL-3.0.txt`（GNU 官方文本，165 行）
+- `licenses/GPL-3.0.txt`（LGPLv3 引用的 GPLv3，674 行）
+- `licenses/Apache-2.0.txt`（Apache 官网文本，202 行）
+- `licenses/PyInstaller/COPYING.txt`（bootloader 的 GPLv2 + Bootloader Exception）
+- `THIRD_PARTY_NOTICES.md`：删除 onefile 旧说明，明确 2.1.14 以 **onedir** 动态库分发 Qt，用户可在 `_internal/PySide6/` 直接替换兼容 Qt。
+
+## 改动文件
+
+| 文件 | 改动 |
+|---|---|
+| `launcher/services/time_machine.py` | 统一 `resolve_game_dir`；进程级 RLock 串行；快照失败抛 `TimeMachineError` 不再静默跳过；清单损坏显式报错；临时文件唯一；换槽失败回滚旧槽；恢复时校验 zip 路径并恢复原 saves |
+| `launcher/main_window.py` | 时光机统一从 `_time_machine_game_dir()` 取路径；`cnl_death` 改为先 `_force_backup_then_offer`；强制快照成功后才 `_offer_rollback`；失败写 error 日志并弹出警告，不自动回滚；`_rollback_flow_active` 防重入；进程冻结加入失败/未找到目标/未解冻的显式日志 |
+| `launcher/services/jvm.py` | 修低内存推荐：<4 GiB 至少预留 512 MiB 或 25%，1 GiB→Xmx 512，2 GiB→Xmx 1536；4 GiB+ 旧档位保持不变 |
+| `launcher/services/process_guard.py` | 声明 `CreateToolhelp32Snapshot`/`Process32FirstW`/`Process32NextW`/`OpenProcess`/`CloseHandle` 的完整 ctypes 原型；`th32DefaultHeapID` 使用 pointer-sized；支持逗号/中文逗号/分号/换行；`suspend_targets`/`resume_pids` 可返回具体失败原因 |
+| `launcher/services/fast_download.py` | `download_via()` 改为按候选逐个（镜像+原始 URL）尝试内核，用独立候选临时文件，校验文件非空、非 HTML 错误页；未知命令/候选全失败时用内置下载器再试；内置下载器也拒绝 HTML 错误页；不再让旧目标文件冒充成功 |
+| `launcher/constants.py` | 全局版本 `2.0.12` → `2.1.14` |
+| `CoreNextLauncher.spec` → `packaging/windows/CoreNextLauncher.spec` | onefile 改 onedir（`exclude_binaries=True` + `COLLECT`）；用 `packaging/qt_filters.py` 裁剪 |
+| `packaging/qt_filters.py` | Qt 模块白名单（QtCore/QtGui/QtWidgets/QtSvg）；Qt6 DLL 仅保留 4 个；只保留中文 translations；删 qml/quick/opengl/pdf/network/virtualkeyboard、`opengl32sw.dll`、qpdf/qdirect2d/qminimal 插件 |
+| `THIRD_PARTY_NOTICES.md`、`licenses/*` | 如上许可改动 |
+| `BUILD.md`、`README.md` | 构建命令与 onedir 输出路径；README 版本号改为 2.1.14 |
+| `tests/selftest.py`、`tests/test_regression_2_0_12.py` | 只更新与新版本绑定的固定 fixture（flat newer 用 2.1.15；版本断言 2.1.14） |
+| `tests/test_2_1_14_windows_fixes.py`（新） | 46 项 Windows 阶段修复回归 |
+| `tests/test_2_1_14_known_gaps.py` | 保留阶段 0 红灯清单，现已 13/13 全绿 |
+
+## 修复要点说明
+
+### 时光机
+
+- 所有入口使用同一 `resolve_game_dir()` 解析路径；UI 的 timer、强制快照、回滚查询、恢复都通过 `_time_machine_game_dir()`。
+- `cnl_death` 不再直接弹回滚；它进入 `_force_backup_then_offer()`，先跑 `snapshot(crash=True)`。只有成功返回非空 `SnapshotInfo` 才调用 `_offer_rollback()`。如果 `snapshot` 抛错或无可备份存档，写 error 日志并弹出警告，**不自动弹回滚**。
+- 服务层 `_LOCK` 串行快照/回滚；定时快照与死亡强制快照不会同时抢同一个槽。仍保持 A/B/C 三槽。
+- 单个存档文件读取失败现在会让整次快照失败（保留旧 manifest/旧槽），不再生成“看似成功”的残缺 zip。manifest 损坏也不再被当成空清单静默忽略。
+- 回滚恢复失败时，会把半成品 `saves` 移开并尽量把原 `saves.pre_rollback_*` 换回来；zip 成员路径会校验不能逃出游戏目录。
+
+### 内存推荐（Windows 侧）
+
+- 修 `recommend_memory()`：旧逻辑把 `total` 至少当 2048，再强制 Xmx 至少 2048，导致 1 GiB/2 GiB 机器没有系统预留。
+- 结果：1024→Xmx 512 / Xms 128；2048→1536 / 384；4096→2048 / 1024；8192→4096 / 1024；16384→6144 / 1536；32768→8192 / 2048；65536→16384 / 4096。
+- C++ auto 与非 Windows 内存探测（硬编码 8192）属于阶段 2 跨平台统一项；本阶段没有声称已改。
+
+### 进程冻结
+
+- 阶段 0 实测过当前 Python 下 ping 子进程能挂起/恢复，因此**没有**把“用户报告的冻结失效”虚构成已知根因。本阶段修的是可验证的结构问题：ctypes 64-bit HANDLE 原型 (13 处失败中的 3 项变绿)、分隔符/换行解析、目标未找到/打开失败/挂起失败/未完全解冻的可见日志，以及失败时不静默。
+- 新回归 `test_process_guard_real` 会复制一个唯一命名的 ping.exe 到临时目录运行：验证 `suspend_targets` 返回其 PID、PowerShell 查询线程 `WaitReason=Suspended`、`resume_pids` 后恢复、并经由 `MainWindow._freeze_background/_unfreeze_background` 写入日志。用无害的唯一命名子进程，不碰正在用的浏览器。
+- 如仍遇到具体目标无法冻结，阶段 1 日志会给出“未找到目标/打开失败 PID/部分解冻失败”而不是静默；后续需要用户提供的真实目标名和日志定位权限或进程保护问题。
+
+### GitHub 下载
+
+- 找到两个可复现的缺陷：① `download_via()` 只把 `candidates[0]`（通常是 ghfast 镜像）交给 C++ 内核，镜像报错就直接抛错，永远不试后续镜像或原始 GitHub URL；② 下载器不验证 HTML 错误页，镜像 200 HTML 会被当成功文件（且旧目标存在时内核校验可能直接接受旧文件）。
+- 已修：每个候选独立临时文件；逐个尝试镜像与原始 URL；HTML/空文件拒绝；失败切下个候选；内核失败再用内置下载器重试；成功才 `os.replace` 到目标。内置 Python 下载器同样做 HTML 校验。
+- 本地 HTTP stub 测试：镜像返回 `text/html`、直连返回二进制 → 最终文件为正确二进制，`result["url"]` 为原始 GitHub URL；fake kernel 测试也验证镜像→直连两候选顺序。
+- 2026-12-26 实时验证：用新 `download_via` 下载 `https://raw.githubusercontent.com/github/gitignore/main/Python.gitignore`（4728 字节），首个镜像候选成功，`attempts=1`，返回 URL 为该镜像候选（这是预期：首选成功不强行直连）。直连 URL 的 Range 探测此前也验证 206，支持正常下载。
+
+## 打包与实测
+
+新构建命令：
+
+```powershell
+python -m PyInstaller packaging/windows/CoreNextLauncher.spec --noconfirm --clean `
+  --workpath build/win-2.1.14-work --distpath build/win-2.1.14-dist
+```
+
+`--distpath` 特意用 `build/win-2.1.14-dist`，因为开发机 `dist/CoreNextLauncher/` 是已有便携工作区（配置/实例），绝不能用它做新的输出目录。
+
+结果：`build/win-2.1.14-dist/CoreNextLauncher/`（`CoreNextLauncher.exe` + `_internal/`），82 个文件，108.3 MiB；Qt6 DLL 从 13 个（含 Qml/Quick/Pdf/OpenGL/Network/VirtualKeyboard 等）裁到 4 个（Core/Gui/Widgets/Svg）；translations 从 99 个文件裁到 `qt_zh_CN.qm`、`qtbase_zh_CN.qm`。发布 zip：
+
+- `dist/CoreNextLauncher_2.1.14_Windows_x64.zip`：**47,098,103 B**，SHA-256 `bfe3c91de48621c1d48bec176785fc8c115f6819ee982a4185dfea6121ff2a40`
+- 对比 2.0.12 zip 65,775,058 B → 减少 18,676,955 B（约 28.4%）。
+- 对比：2.0.12 onefile exe 66,099,004 B；onedir 目录 108.3 MiB（未 UPX，目录形式体积必然更大；zip 压缩后更小）。
+
+离屏隔离工作区启动（`CORENEXTLAUNCHER_HOME` 临时目录 + `QT_QPA_PLATFORM=offscreen`）对比：
+
+| 指标 | 2.0.12 onefile | 2.1.14 onedir |
+|---|---:|---:|
+| 从 Popen 到 `config/developer_state.json` 出现 | 2.24 s | 0.57–0.71 s |
+| 6 秒后进程数 | 2（outer + payload） | 1 |
+| WorkingSet（所有 CoreNextLauncher 进程合计） | 107.6 MiB | 98.2–98.5 MiB |
+| PrivateMemory | 67.6 MiB | 66.0–66.7 MiB |
+
+说明：以上是离屏自动化的进程级数据，不是用户机器冷启动时间，也不是窗口绘制完成的精确时间；内存下降约 9 MiB WorkingSet，主要来自 onefile 双进程消失及裁剪 Qt；Private 只降约 1–1.6 MiB，**内存降幅有限，不夸大**。启动到该就绪标志变快（多次测量有波动）。
+
+## 测试结果（2026-12-26 全部在最终源码上重跑）
+
+- `tests/selftest.py` — ALL CHECKS PASSED
+- `tests/test_sentinel_fix.py` — 53/53
+- `tests/test_regression_2_0_12.py` — 34/34
+- `tests/test_multiplayer.py` — 47/47
+- `tests/test_launch_smoke.py` — 10/10
+- `build/cnl_guard_test.exe` — 10/10
+- `tests/test_2_1_14_known_gaps.py` — 13/13（阶段 0 红灯全部转绿）
+- `tests/test_2_1_14_windows_fixes.py` — 46/46
+- `ruff check`（launcher/tests/packaging/tools/dev/baseline_2_1_14.py） — All checks passed
+- 最终 onedir：离屏启动存活 7 秒无崩溃，临时工作区成功创建 `config/instances/kernel/tools` 等；未做真实桌面交互点击和真实游戏启动。
+
+## 已知不支持 / 遗留
+
+- Linux/macOS 仍需阶段 2/3：C++ POSIX 平台层、能力位、非 Windows 的 Java 存档/下载选择、UI 隐藏/置灰、打包均未做；Windows-only 功能在非 Windows 的状态仍未实现（阶段 1 未冒充）。
+- 未验证真实游戏启动、真实极限死亡 UDP 链路、真实 GUI 鼠标点击（只做单元/服务级/离屏启动 smoke）。
+- 进程冻结原始报告的“失效”场景仍缺用户真实目标名/日志，阶段 1 只修死因未复现时的结构问题和可观测性。
+- 版本号已在 `APP_VERSION` 和 README 更新；官网静态页、更新接口、GitHub Release、蓝奏云还没有发布 2.1.14（阶段 4 才统一发布）。
+- 未推送远端；本阶段改动待提交到 `release/2.1.14`。

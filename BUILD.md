@@ -89,11 +89,15 @@ python tests/selftest.py
 确认 `build/mc_core.exe` 已更新，然后：
 
 ```powershell
-python -m PyInstaller CoreNextLauncher.spec --noconfirm --clean --workpath pyinstaller-build
+python -m PyInstaller packaging/windows/CoreNextLauncher.spec --noconfirm --clean `
+  --workpath build/win-2.1.14-work --distpath build/win-2.1.14-dist
 ```
 
-输出：`dist/CoreNextLauncher.exe`。`CoreNextLauncher.spec` 会把 `build/mc_core.exe`
-和 `launcher/resources` 一起打包。
+输出：`build/win-2.1.14-dist/CoreNextLauncher/CoreNextLauncher.exe` 及同目录的
+`_internal/`（**onedir**）。spec 会把 `build/mc_core.exe`、`launcher/resources`、
+`licenses/` 与第三方声明一起打包，并按 `packaging/qt_filters.py` 裁掉未使用的
+Qt 模块/翻译。不要把 `--distpath` 指向 `dist/CoreNextLauncher`：开发机上该目录
+可能是已有便携工作区（配置、实例、存档）。
 
 ## 5. 重新生成源码模板（可选）
 

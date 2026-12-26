@@ -16,10 +16,10 @@
 | 许可证 | **GNU Lesser General Public License v3 (LGPL-3.0)** |
 | 版权 | Copyright (C) The Qt Company Ltd. |
 | 用途 | 提供启动器的图形界面（窗口、控件、绘图、SVG 渲染） |
-| 分发形式 | 通过 PyInstaller 打包为可分发的运行时库 |
-| 许可文本 | `licenses/PySide6/` |
+| 分发形式 | 通过 PyInstaller **onedir** 分发未修改的 PySide6/Qt 动态库（`_internal/PySide6/*.dll`） |
+| 许可文本 | `licenses/PySide6/LICENSE`；完整 **LGPL-3.0** 见 `licenses/LGPL-3.0.txt`，其引用的 **GPL-3.0** 见 `licenses/GPL-3.0.txt` |
 
-说明：本项目选择 LGPLv3 许可选项，以**动态链接**方式使用 PySide6/Qt 库，且未修改其源代码。依据 LGPLv3，用户有权替换这些库；由于本项目以单文件可执行程序（onefile）形式分发，替换需在打包前进行，或通过修改 `CoreNextLauncher.spec` 重新构建。本项目源码完全开放，允许并鼓励此类修改。
+说明：本项目选择 LGPLv3 许可选项，以**动态链接**方式使用 PySide6/Qt 库，且未修改其源代码。依据 LGPLv3，用户有权替换这些库。自 2.1.14 起 Windows 发布包为 **onedir** 目录：Qt 动态库作为独立文件位于 `_internal/PySide6/`，用户可直接替换为兼容的 Qt 版本；也可修改源码后按仓库构建文档重新构建。本项目源代码（MIT）完全开放，允许并鼓励此类修改。
 
 ### 1.2 Python 运行时
 
@@ -29,6 +29,16 @@
 | 许可证 | **Python Software Foundation License (PSF-2.0)** |
 | 版权 | Copyright (c) Python Software Foundation |
 | 用途 | 运行启动器应用层代码 |
+
+### 1.3 PyInstaller bootloader
+
+| 项目 | 内容 |
+| --- | --- |
+| 组件 | PyInstaller 打包引导器（bootloader） |
+| 许可证 | **GPL-2.0-or-later + PyInstaller Bootloader Exception** |
+| 版权 | Copyright (c) PyInstaller Development Team；Copyright (c) Giovanni Bajo |
+| 用途 | 引导打包后的 Python 应用，本身不修改应用源码许可证 |
+| 许可文本 | `licenses/PyInstaller/COPYING.txt` |
 
 ---
 
@@ -116,6 +126,7 @@ C++ 内核链接 Windows 系统库（`kernel32`、`advapi32`、`shell32`、`user
 This project's own source code is licensed under MIT (see `LICENSE`). The distributed builds bundle the following third-party components, each under its own license and copyright, reproduced here with the full texts kept in `licenses/`:
 
 - **PySide6 / Qt for Python** — LGPL-3.0 — Copyright (C) The Qt Company Ltd. Used as dynamically linked, unmodified runtime libraries; users may replace them.
+- **PyInstaller bootloader** — GPL-2.0-or-later with Bootloader Exception — Copyright (c) PyInstaller Development Team.
 - **EasyTier** — Apache-2.0 — Copyright (c) The EasyTier Authors. Shipped as unmodified binaries under `tools/easytier/`.
 - **libcurl** — curl License — Copyright (c) Daniel Stenberg and contributors.
 - **OpenSSL** — Apache-2.0 — Copyright (c) The OpenSSL Project Authors.
@@ -123,3 +134,5 @@ This project's own source code is licensed under MIT (see `LICENSE`). The distri
 - **CPython** — PSF-2.0 — Copyright (c) Python Software Foundation.
 
 No third-party component is relicensed by this project; where a third-party license conflicts with MIT, the third-party license prevails for that component.
+
+The full LGPL-3.0, GPL-3.0 and Apache-2.0 license texts are in `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt` and `licenses/Apache-2.0.txt`.

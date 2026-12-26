@@ -1,8 +1,21 @@
 # -*- mode: python ; coding: utf-8 -*-
+"""Windows onedir build for CoreNextLauncher 2.1.14.
 
+Build from the repository root:
+    python -m PyInstaller packaging/windows/CoreNextLauncher.spec --noconfirm --clean \
+        --workpath build/win-2.1.14-work --distpath build/win-2.1.14-dist
+
+Do NOT use dist/CoreNextLauncher as --distpath: in the developer tree that
+name is an existing portable workspace with configs/instances.
+"""
+
+import sys
 from pathlib import Path
 
-_root = Path(SPECPATH)
+_root = Path(SPECPATH).resolve().parents[1]
+sys.path.insert(0, str(_root / "packaging"))
+
+from qt_filters import EXCLUDED_MODULES, prune_toc  # noqa: E402
 
 
 def _entries(relative, destination):
@@ -13,7 +26,7 @@ def _entries(relative, destination):
     return [(str(target), destination)]
 
 
-_datas = [("launcher/resources", "launcher/resources")]
+_datas = [(str(_root / "launcher" / "resources"), "launcher/resources")]
 _datas += _entries("tools/easytier", "tools/easytier")
 _datas += _entries("licenses", "licenses")
 _datas += _entries("THIRD_PARTY_NOTICES.md", ".")
@@ -22,15 +35,15 @@ _datas += _entries("DISCLAIMER.md", ".")
 _datas += _entries("LICENSE", ".")
 
 a = Analysis(
-    ['main.py'],
-    pathex=[],
-    binaries=[('build/mc_core.exe', 'build')],
+    [str(_root / "main.py")],
+    pathex=[str(_root)],
+    binaries=[(str(_root / "build" / "mc_core.exe"), "build")],
     datas=_datas,
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=list(EXCLUDED_MODULES),
     noarchive=False,
     optimize=0,
 )
@@ -39,14 +52,13 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
-    name='CoreNextLauncher',
+    exclude_binaries=True,
+    name="CoreNextLauncher",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     runtime_tmpdir=None,
     console=False,
@@ -55,5 +67,14 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['assets/corelauncher.ico'],
+    icon=[str(_root / "assets" / "corelauncher.ico")],
+)
+coll = COLLECT(
+    exe,
+    prune_toc(a.binaries),
+    prune_toc(a.datas),
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    name="CoreNextLauncher",
 )

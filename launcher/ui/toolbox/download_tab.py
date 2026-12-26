@@ -255,7 +255,7 @@ class DownloadTab(QWidget):
         threads = int(self.threads_spin.value())
         use_mirror = self.mirror_check.isChecked()
         requested = fast_download.apply_mirror(url, mirrors, use_mirror)
-        note = "，镜像加速" if requested != url else ""
+        note = "，镜像加速（失败自动回退直连）" if requested != url else ""
 
         self._dest = dest
         self._cancelled = False

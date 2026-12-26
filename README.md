@@ -11,7 +11,7 @@ CoreNextLauncher 的全部源代码由 DeepSeek 大模型编写。
 > **不提供、不分发、不托管任何 Minecraft 游戏本体、客户端 JAR、资源文件或破解内容。**
 > 使用前请阅读 [免责声明](DISCLAIMER.md)。
 
-`版本 2.0.12` · `Windows 10/11` · `MIT License`
+`版本 2.1.14` · `Windows 10/11` · `MIT License`
 
 第三方组件许可见 THIRD_PARTY_NOTICES.md 与 licenses/ 目录。
 
@@ -299,10 +299,12 @@ C++ 内核、配置、Minecraft 下载资源与实例全部位于工作区，不
 确认 `build/mc_core.exe` 已更新，然后：
 
 ```powershell
-python -m PyInstaller CoreNextLauncher.spec --noconfirm --clean --workpath pyinstaller-build
+python -m PyInstaller packaging/windows/CoreNextLauncher.spec --noconfirm --clean `
+  --workpath build/win-2.1.14-work --distpath build/win-2.1.14-dist
 ```
 
-输出：`dist/CoreNextLauncher.exe`。运行后会在 exe 同目录创建
+输出：`build/win-2.1.14-dist/CoreNextLauncher/CoreNextLauncher.exe`（onedir，
+同目录有 `_internal/`）。运行后会在 exe 同目录创建
 `CoreNextLauncher/` 工作区保存配置、实例、内核与 Java 运行时。
 
 ### 7. 自测
@@ -506,7 +508,7 @@ CoreNextLauncher/
 ├─ assets/                    应用图标
 ├─ third_party/               json.hpp 与 curl 源码包
 ├─ CMakeLists.txt             C++ 构建配置
-├─ CoreNextLauncher.spec      PyInstaller 配置
+├─ packaging/windows/CoreNextLauncher.spec  PyInstaller onedir 配置
 ├─ main.py                    Python 入口
 ├─ BUILD.md                   C++ 内核构建说明
 ├─ DISCLAIMER.md              免责声明

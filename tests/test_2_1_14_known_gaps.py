@@ -126,6 +126,10 @@ def test_failed_forced_snapshot_does_not_auto_offer() -> None:
         log_page=logs,
         _launch_game_dir=game,
         _offer_rollback=lambda reason: calls.append(("offer", reason)),
+        _rollback_asked=False,
+        _rollback_flow_active=False,
+        _time_machine_game_dir=lambda: time_machine.resolve_game_dir(game),
+        _report_time_machine_error=lambda message, **kwargs: logs.log("error", message),
     )
 
     def _sync_start(owner, function, *, on_done=None, on_failed=None, on_progress=None, busy=False):

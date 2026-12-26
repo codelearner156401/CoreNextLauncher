@@ -72,7 +72,7 @@ def build_game() -> Path:
 
 def test_version() -> None:
     print("version")
-    check("APP_VERSION is 2.0.12", APP_VERSION == "2.0.12", APP_VERSION)
+    check("APP_VERSION is 2.1.14", APP_VERSION == "2.1.14", APP_VERSION)
 
 
 def test_time_machine() -> None:

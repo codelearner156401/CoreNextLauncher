@@ -344,6 +344,37 @@ def _describe(exc: BaseException, url: str) -> str:
     return f"{message}（{mirror_host(url) or url}）"
 
 
+def _download_payload_error(path: Path, url: str) -> str:
+    """Return a human-readable problem for a downloaded file, or "".
+
+    A failing GitHub mirror/accelerator often answers HTTP 200 with an HTML
+    error page.  Without a SHA1/size check the old code accepted that page as
+    the requested archive and never tried the direct GitHub URL.  Real HTML
+    downloads remain allowed when the URL path itself ends in .html/.htm.
+    """
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        return f"下载文件未落盘：{exc}"
+    if size <= 0:
+        return "下载结果为空文件"
+    try:
+        with open(path, "rb") as stream:
+            head = stream.read(512)
+    except OSError as exc:
+        return f"无法读取下载结果：{exc}"
+    suffix = Path(urllib.parse.urlsplit(url).path).suffix.lower()
+    if suffix in (".html", ".htm", ".xhtml", ".shtml"):
+        return ""
+    probe = head.lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+    is_html = probe.startswith(
+        (b"<!doctype html", b"<html", b"<head", b"<body", b"<script")
+    ) or (b"<html" in probe[:200])
+    if is_html:
+        return "下载源返回了 HTML 页面而不是目标文件（可能是镜像错误页）"
+    return ""
+
+
 def _download_one(
     url: str,
     dest: Path,
@@ -432,6 +463,9 @@ def _download_one(
                 raise net.NetworkError(
                     f"文件校验失败（SHA1 不匹配）：期望 {expected}，实际 {actual}"
                 )
+        payload_error = _download_payload_error(temp, url)
+        if payload_error:
+            raise net.NetworkError(payload_error)
         os.replace(temp, dest)
     except BaseException:
         discard_partial(dest)
@@ -570,41 +604,95 @@ def download_via(
     use_mirror: bool = True,
     timeout: float = DEFAULT_TIMEOUT,
 ) -> dict[str, Any]:
-    """Prefer the C++ kernel command, fall back to the built-in downloader.
+    """Download through the kernel, trying every mirror AND the original URL.
+
+    Earlier versions handed only ``candidates[0]`` (usually a GitHub mirror) to
+    the kernel.  If that mirror answered with an error page or a transient
+    network error, ``download_via`` raised and never tried the remaining
+    mirrors or the direct GitHub URL.  We now use a fresh candidate temp file
+    for each attempt, validate the payload, and only then move it to *dest*.
+    If the kernel does not know the command (or all its attempts fail), the
+    built-in downloader repeats the same candidate list.
 
     *client* is anything exposing available / download_url (a
-    launcher.core_client.CoreClient); None skips the kernel. The fallback also
-    happens when the kernel does not know the command, so an older kernel can
-    never break the tab.
+    launcher.core_client.CoreClient); None skips the kernel.
     """
     started = time.monotonic()
     candidates = candidate_urls(url, mirrors, use_mirror)
-    primary = candidates[0] if candidates else str(url or "").strip()
-    if client is not None and getattr(client, "available", True):
-        try:
-            data = client.download_url(
-                primary,
-                dest,
-                sha1=sha1,
-                threads=threads,
-                on_event=_event_forwarder(progress),
-                cancel=cancel,
+    if not candidates:
+        raise net.NetworkError("下载地址为空")
+    target = Path(dest)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise net.NetworkError(f"无法创建下载目录：{exc}") from exc
+    failures: list[str] = []
+    kernel_available = client is not None and getattr(client, "available", True)
+    if kernel_available:
+        for index, candidate in enumerate(candidates):
+            if cancel is not None and cancel():
+                raise net.NetworkError("下载已取消")
+            candidate_path = target.with_name(
+                f".{target.name}.candidate.{os.getpid()}.{index}"
             )
-            return _core_result(data, dest, started, primary)
-        except Exception as exc:  # noqa: BLE001 - classified below
-            message = str(exc) or exc.__class__.__name__
-            if not looks_like_unknown_command(message):
-                raise
-    result = download(
-        url,
-        dest,
-        threads=threads,
-        sha1=sha1,
-        progress=progress,
-        cancel=cancel,
-        mirrors=mirrors,
-        use_mirror=use_mirror,
-        timeout=timeout,
-    )
+            try:
+                try:
+                    candidate_path.unlink()
+                except FileNotFoundError:
+                    pass
+                data = client.download_url(
+                    candidate,
+                    candidate_path,
+                    sha1=sha1,
+                    threads=threads,
+                    on_event=_event_forwarder(progress),
+                    cancel=cancel,
+                )
+                payload_error = _download_payload_error(candidate_path, candidate)
+                if payload_error:
+                    raise net.NetworkError(payload_error)
+                os.replace(candidate_path, target)
+                info = dict(data) if isinstance(data, dict) else {}
+                info["path"] = str(target)
+                info["size"] = target.stat().st_size
+                result = _core_result(info, target, started, candidate)
+                result["attempts"] = index + 1
+                return result
+            except Exception as exc:  # noqa: BLE001 - classify then continue
+                message = str(exc) or exc.__class__.__name__
+                try:
+                    candidate_path.unlink()
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    pass
+                if cancel is not None and cancel():
+                    raise net.NetworkError("下载已取消") from exc
+                if looks_like_unknown_command(message):
+                    break
+                failures.append(f"{_describe(exc, candidate)}（候选 {index + 1}/{len(candidates)}）")
+        # Kernel exhausted -> let the built-in transfer implementation try the
+        # same list (it has independent connect/read timeout and retry logic).
+    try:
+        result = download(
+            url,
+            target,
+            threads=threads,
+            sha1=sha1,
+            progress=progress,
+            cancel=cancel,
+            mirrors=mirrors,
+            use_mirror=use_mirror,
+            timeout=timeout,
+        )
+    except Exception as exc:
+        if failures:
+            raise net.NetworkError(
+                "所有下载候选均失败。内核尝试："
+                + "；".join(failures[-3:])
+                + f"；内置下载器：{exc}"
+            ) from exc
+        raise
     result["engine"] = "内置下载器"
+    result["attempts"] = len(candidates)
     return result
