@@ -1,0 +1,51 @@
+{
+  "created": "2026-12-26 21:18:45",
+  "git_head": "45b0cd4",
+  "python": "3.14.6",
+  "pyside6": "6.12.0",
+  "pyinstaller": "6.22.3",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "source": {
+    "files": 102,
+    "lines": 29556
+  },
+  "artifacts": {
+    "dist/CoreNextLauncher.exe": {
+      "exists": true,
+      "bytes": 66099004,
+      "sha256": "c112655c9ffbf612d6306b9fc4069e240477e4e6a0fccec0d892a91d5389f095"
+    },
+    "dist/CoreNextLauncher_2.0.12_Fix.zip": {
+      "exists": true,
+      "bytes": 65775058,
+      "sha256": "aa8514ceef8b3d5fbefb752da16604708ef1f9bb5c0e3c01a4e3ddc6a07e1f9b"
+    },
+    "dist/CoreNextLauncher/_internal": {
+      "exists": false
+    }
+  },
+  "licenses": {
+    "root_LICENSE": "MIT License",
+    "canonical_LGPL": false,
+    "canonical_GPL": false,
+    "canonical_Apache": false,
+    "existing": [
+      "licenses/EasyTier/LICENSE",
+      "licenses/EasyTier/LICENSE-VERSION.txt",
+      "licenses/PySide6/LICENSE",
+      "licenses/PySide6/LICENSE-VERSION.txt"
+    ]
+  },
+  "gui": {
+    "app_version": "2.0.12",
+    "pyside6": "6.12.0",
+    "ui_style": "html (tiffany)",
+    "platform": "offscreen",
+    "construct_seconds": 2.148,
+    "scan_ready_seconds": 2.962,
+    "rss_before_mb": 66.3,
+    "rss_after_mb": 105.2,
+    "tabs": 7,
+    "versions_loaded": 1
+  }
+}
