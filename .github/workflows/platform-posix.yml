@@ -75,11 +75,20 @@ jobs:
       - name: Real POSIX Java launch smoke
         env:
           CNL_CORE_BINARY: ${{ runner.os == 'Linux' && 'build-linux/mc_core' || 'build-macos/mc_core' }}
-        run: python -B tests/test_2_1_14_stage3_posix_smoke.py
+        run: |
+          set +e
+          python -B tests/test_2_1_14_stage3_posix_smoke.py > "$RUNNER_TEMP/posix-smoke.log" 2>&1
+          rc=$?
+          cat "$RUNNER_TEMP/posix-smoke.log"
+          if [ "$rc" -ne 0 ]; then
+            python -c "import os; s=open(os.environ['RUNNER_TEMP']+'/posix-smoke.log',encoding='utf-8',errors='replace').read(); print('::error title=POSIX smoke failed::'+s.replace('%','%25').replace('\\r','%0D').replace('\\n','%0A')[-5000:])"
+          fi
+          exit "$rc"
 
       - name: Live Adoptium tar.gz install, chmod and execute
         run: |
-          python -B - <<'PY'
+          set +e
+          python -B - > "$RUNNER_TEMP/live-java.log" 2>&1 <<'PY'
           import subprocess
           from pathlib import Path
           from launcher.services.java_install import install_java
@@ -101,6 +110,12 @@ jobs:
           ]
           print("LIVE_ADOPTIUM_INSTALL_OK")
           PY
+          rc=$?
+          cat "$RUNNER_TEMP/live-java.log"
+          if [ "$rc" -ne 0 ]; then
+            python -c "import os; s=open(os.environ['RUNNER_TEMP']+'/live-java.log',encoding='utf-8',errors='replace').read(); print('::error title=Live Adoptium install failed::'+s.replace('%','%25').replace('\\r','%0D').replace('\\n','%0A')[-5000:])"
+          fi
+          exit "$rc"
 
       - name: Build Linux PyInstaller onedir
         if: runner.os == 'Linux'
