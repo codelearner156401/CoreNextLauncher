@@ -21,12 +21,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # GitHub's arm64 macOS pool can be capacity-queued for a long time;
-        # validate the Intel runner in parallel and keep both release arches.
-        os: [ubuntu-latest, macos-15-intel, macos-latest]
+        # Validate the Intel runner first; Apple Silicon is attempted separately
+        # after the x64 host build is green (arm64 capacity was unavailable).
+        os: [ubuntu-latest, macos-15-intel]
     env:
       QT_QPA_PLATFORM: offscreen
       CORENEXTLAUNCHER_HOME: ${{ github.workspace }}/.ci-home-${{ matrix.os }}
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
     steps:
       - uses: actions/checkout@v4
 
