@@ -96,7 +96,15 @@ jobs:
           exit "$rc"
 
       - name: Offline Java platform adapter tests
-        run: python -B tests/test_2_1_14_stage3_platform_java.py
+        run: |
+          set +e
+          python -B tests/test_2_1_14_stage3_platform_java.py > "$RUNNER_TEMP/offline-java.log" 2>&1
+          rc=$?
+          cat "$RUNNER_TEMP/offline-java.log"
+          if [ "$rc" -ne 0 ]; then
+            python -c "import os; s=open(os.environ['RUNNER_TEMP']+'/offline-java.log',encoding='utf-8',errors='replace').read(); print('::error title=Offline Java adapter tests failed::'+s.replace('%','%25').replace('\\r','%0D').replace('\\n','%0A')[-5000:])"
+          fi
+          exit "$rc"
 
       - name: Real POSIX Java launch smoke
         env:
