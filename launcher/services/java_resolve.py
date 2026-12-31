@@ -10,12 +10,14 @@ through the ``log`` callable.
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..platform.java import java_executable_name
 from . import java_install, java_scan
 
 _LOG = Callable[[str, str], None]
@@ -77,17 +79,28 @@ def _component_runtime(path: Path, component: str, major: int) -> Path | None:
     launcher-provided directory tree, the sibling component is the better pick.
     """
     try:
-        if not (
-            component
-            and path.parent.name.lower() == "bin"
-            and path.parent.parent.name.startswith("java-runtime-")
-        ):
+        if not component or path.parent.name.lower() != "bin":
             return None
-        runtime_root = path.parent.parent.parent
-        exe_name = "javaw.exe" if path.name.lower() == "javaw.exe" else "java.exe"
-        candidate = runtime_root / component / "bin" / exe_name
-        if candidate.is_file() and candidate.resolve() != path.resolve():
-            return candidate
+        parts = path.parts
+        # Normal: .../java-runtime-delta/bin/java[.exe]
+        # macOS:  .../java-runtime-delta/Contents/Home/bin/java
+        component_index = len(parts) - 3
+        if (
+            component_index >= 2
+            and parts[component_index].lower() == "home"
+            and parts[component_index - 1].lower() == "contents"
+        ):
+            component_index -= 2
+        if component_index < 1 or not parts[component_index].startswith("java-runtime-"):
+            return None
+        runtime_root = Path(*parts[:component_index])
+        exe_name = java_executable_name()
+        if os.name == "nt":
+            exe_name = "javaw.exe" if path.name.lower() == "javaw.exe" else "java.exe"
+        for suffix in (("bin", exe_name), ("Contents", "Home", "bin", exe_name)):
+            candidate = runtime_root / component / Path(*suffix)
+            if candidate.is_file() and candidate.resolve() != path.resolve():
+                return candidate
     except OSError:
         return None
     return None

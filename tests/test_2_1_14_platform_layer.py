@@ -63,7 +63,15 @@ def test_capability_matrix() -> None:
 
     linux = capabilities_for("linux", "x86_64")
     check("Linux os key", linux.os_key == "linux" and not linux.is_windows, linux)
-    for feature in ("version_scan", "download", "java_launch", "time_machine", "update_check", "basic_ui"):
+    for feature in (
+        "version_scan",
+        "download",
+        "java_launch",
+        "time_machine",
+        "update_check",
+        "basic_ui",
+        "java_auto_install",
+    ):
         check(f"Linux keeps {feature}", linux.supports(feature))
     for feature in (
         "process_freeze",
@@ -73,7 +81,6 @@ def test_capability_matrix() -> None:
         "hardcore_death_udp",
         "easytier",
         "dpapi",
-        "java_auto_install",
     ):
         check(f"Linux disables {feature}", not linux.supports(feature), feature)
     check("Linux unsupported reason has required wording", "当前平台暂不支持" in unsupported_message("process_freeze", linux))
@@ -82,6 +89,7 @@ def test_capability_matrix() -> None:
     mac = capabilities_for("Darwin", "arm64")
     check("macOS os key", mac.os_key == "macos" and mac.display_name == "macOS", mac)
     check("macOS keeps core launcher features", mac.supports("java_launch") and mac.supports("time_machine"))
+    check("macOS enables managed Java runtime", mac.supports("java_auto_install"))
     check("macOS disables Windows-only features", not mac.supports("process_freeze") and not mac.supports("sentinel_injection"))
     check("macOS arch normalized", mac.arch == "arm64", mac.arch)
 

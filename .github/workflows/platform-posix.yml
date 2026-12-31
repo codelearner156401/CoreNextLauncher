@@ -1,0 +1,204 @@
+name: Stage 3 POSIX validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - stage3/2.1.15
+
+permissions:
+  contents: read
+
+jobs:
+  posix:
+    name: ${{ matrix.os }} build, launch and package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      QT_QPA_PLATFORM: offscreen
+      CORENEXTLAUNCHER_HOME: ${{ github.workspace }}/.ci-home-${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Linux build and Qt runtime dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config libcurl4-openssl-dev libssl-dev zlib1g-dev \
+            libegl1 libgl1 libfontconfig1 libdbus-1-3 libxkbcommon0 libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xfixes0 libxcb-xinerama0 libxcb-xkb1
+
+      - name: Install macOS build dependencies
+        if: runner.os == 'macOS'
+        run: brew install ninja pkg-config curl openssl@3
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "PySide6==6.12.0" "PyInstaller==6.22.3" ruff
+
+      - name: Lint
+        run: python -m ruff check launcher tests packaging
+
+      - name: Build C++ core on Linux
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-linux -j 2
+
+      - name: Build C++ core on macOS
+        if: runner.os == 'macOS'
+        run: |
+          cmake -S . -B build-macos -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$(brew --prefix curl);$(brew --prefix openssl@3)" \
+            -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
+          cmake --build build-macos -j 2
+
+      - name: Offline Java platform adapter tests
+        run: python -B tests/test_2_1_14_stage3_platform_java.py
+
+      - name: Real POSIX Java launch smoke
+        env:
+          CNL_CORE_BINARY: ${{ runner.os == 'Linux' && 'build-linux/mc_core' || 'build-macos/mc_core' }}
+        run: python -B tests/test_2_1_14_stage3_posix_smoke.py
+
+      - name: Live Adoptium tar.gz install, chmod and execute
+        run: |
+          python -B - <<'PY'
+          import subprocess
+          from pathlib import Path
+          from launcher.services.java_install import install_java
+          from launcher.services.java_scan import probe_java, scan_java
+
+          java = install_java(21)
+          print("LIVE_INSTALLED_JAVA", java)
+          assert java.is_file(), java
+          assert java.name == "java", java
+          probe = probe_java(java, "live-install")
+          assert probe is not None and probe.major == 21 and probe.arch == "64", probe
+          version = subprocess.run([str(java), "-version"], capture_output=True, text=True, timeout=30)
+          print(version.stderr[-500:])
+          assert version.returncode == 0, version.returncode
+          # The managed runtime must be discovered and usable by the real scanner.
+          installs = scan_java(None)
+          assert any(Path(item.path).resolve() == java.resolve() for item in installs), [
+              item.path for item in installs
+          ]
+          print("LIVE_ADOPTIUM_INSTALL_OK")
+          PY
+
+      - name: Build Linux PyInstaller onedir
+        if: runner.os == 'Linux'
+        run: |
+          python -m PyInstaller packaging/linux/CoreNextLauncher.spec --noconfirm --clean \
+            --workpath build/linux-2.1.14-work --distpath build/linux-2.1.14-dist
+          find build/linux-2.1.14-dist -maxdepth 4 -type f -name 'CoreNextLauncher' -o -name 'mc_core' | sort
+
+      - name: Build macOS PyInstaller app
+        if: runner.os == 'macOS'
+        run: |
+          python -m PyInstaller packaging/macos/CoreNextLauncher.spec --noconfirm --clean \
+            --workpath build/macos-2.1.14-work --distpath build/macos-2.1.14-dist
+          find build/macos-2.1.14-dist -maxdepth 7 -type f \( -name 'CoreNextLauncher' -o -name 'mc_core' \) | sort
+
+      - name: Packaged core and offscreen UI smoke
+        run: |
+          python -B - <<'PY'
+          import json
+          import os
+          import subprocess
+          import tempfile
+          from pathlib import Path
+
+          root = Path.cwd()
+          slug = "macos" if os.environ.get("RUNNER_OS") == "macOS" else "linux"
+          dist = root / "build" / f"{slug}-2.1.14-dist"
+          cores = sorted(p for p in dist.rglob("mc_core") if p.is_file())
+          apps = sorted(p for p in dist.rglob("CoreNextLauncher") if p.is_file() and os.access(p, os.X_OK) and p.name == "CoreNextLauncher")
+          assert cores, f"packaged mc_core not found under {dist}"
+          assert apps, f"packaged CoreNextLauncher executable not found under {dist}"
+          core, app = cores[0], apps[0]
+          print("PACKAGED_CORE", core)
+          print("PACKAGED_APP", app)
+
+          run = subprocess.run([str(core), "capabilities"], input=b"{}", capture_output=True, timeout=30)
+          assert run.returncode == 0, run.returncode
+          payload = json.loads(run.stdout.decode("utf-8", "replace").splitlines()[-1])["data"]
+          assert payload["core_version"] == "2.1.14", payload
+          assert payload["java_auto_install"] is True, payload
+          assert payload["process_freeze"] is False, payload
+          print("PACKAGED_CORE_CAPABILITIES_OK")
+
+          home = Path(os.environ["CORENEXTLAUNCHER_HOME"])
+          cfg = home / "config" / "launcher_config.json"
+          cfg.parent.mkdir(parents=True, exist_ok=True)
+          game = Path(tempfile.mkdtemp(prefix="cnl-offscreen-game-"))
+          cfg.write_text(json.dumps({
+              "eula_accepted": True,
+              "interlink_asked": True,
+              "interlink_mod": False,
+              "loading_animation": False,
+              "ui_style": "liquid",
+              "game_dir": str(game),
+          }), encoding="utf-8")
+          env = os.environ.copy()
+          env["QT_QPA_PLATFORM"] = "offscreen"
+          env["CORENEXTLAUNCHER_HOME"] = str(home)
+          proc = subprocess.Popen(
+              [str(app), "--game-dir", str(game), "--theme", "dark"],
+              cwd=str(app.parent), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+          )
+          try:
+              out, err = proc.communicate(timeout=15)
+              print("EARLY_EXIT", proc.returncode)
+              print(out[-3000:])
+              print(err[-3000:])
+              raise SystemExit(f"packaged UI exited before smoke window: {proc.returncode}")
+          except subprocess.TimeoutExpired:
+              print(f"PACKAGED_UI_ALIVE pid={proc.pid} after 15s")
+              proc.terminate()
+              try:
+                  out, err = proc.communicate(timeout=10)
+              except subprocess.TimeoutExpired:
+                  proc.kill()
+                  out, err = proc.communicate(timeout=10)
+              combined = out + "\n" + err
+              assert "Traceback (most recent call last)" not in combined, combined[-3000:]
+              print("PACKAGED_UI_OFFSCREEN_SMOKE_OK")
+          PY
+
+      - name: Archive POSIX build
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            tar -C build/linux-2.1.14-dist -czf "CoreNextLauncher_2.1.14_Linux_x64.tar.gz" CoreNextLauncher
+          else
+            app_path=$(find build/macos-2.1.14-dist -maxdepth 5 -type d -name CoreNextLauncher.app | head -1)
+            test -n "$app_path"
+            echo "MAC_APP_BUNDLE=$app_path"
+            ditto -c -k --sequesterRsrc --keepParent "$app_path" CoreNextLauncher_2.1.14_macOS.zip
+          fi
+          ls -lh CoreNextLauncher_2.1.14_*
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: CoreNextLauncher-2.1.14-${{ matrix.os }}
+          path: |
+            CoreNextLauncher_2.1.14_Linux_x64.tar.gz
+            CoreNextLauncher_2.1.14_macOS.zip
+          if-no-files-found: error

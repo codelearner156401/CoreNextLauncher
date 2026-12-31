@@ -53,7 +53,7 @@ int main(int argc, char** argv) {
                 {"hardcore_death_udp", is_windows},
                 {"easytier", is_windows},
                 {"dpapi", is_windows},
-                {"java_auto_install", is_windows},
+                {"java_auto_install", true},
             });
         } else if (cmd == "scan") {
             fs::path mc_dir = input["mc_dir"].get<std::string>();

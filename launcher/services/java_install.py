@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 import shutil
+import stat
+import tarfile
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -17,6 +19,8 @@ from pathlib import Path
 
 from ..constants import ADOPTIUM_API
 from ..paths import kernel_dir
+from ..platform.java import current_target, java_executable_name
+from ..platform.runtime import ensure_executable
 from . import net
 
 # v2.0.11: 国内可直连的 Adoptium 归档镜像，按顺序尝试；全部失败才回落到
@@ -30,7 +34,9 @@ ADOPTIUM_MIRRORS: tuple[str, ...] = (
 
 def mirror_url(mirror: str, release: JavaRelease) -> str:
     """Build the mirror URL for *release* from a mirror base URL."""
-    return f"{mirror.rstrip('/')}/{release.major}/jdk/x64/windows/{release.filename}"
+    os_part = release.os_name or "windows"
+    arch = release.architecture or "x64"
+    return f"{mirror.rstrip('/')}/{release.major}/jdk/{arch}/{os_part}/{release.filename}"
 
 
 def _mirror_ready(url: str) -> bool:
@@ -80,6 +86,10 @@ class JavaRelease:
     size: int
     sha256: str
     release_name: str = ""
+    # Adoptium API tokens ("windows"/"linux"/"mac", "x64"/"aarch64").
+    # Defaults preserve old Windows JavaRelease constructors/tests.
+    os_name: str = "windows"
+    architecture: str = "x64"
 
     @property
     def label(self) -> str:
@@ -87,24 +97,18 @@ class JavaRelease:
 
 
 def _architecture() -> str:
-    # The launcher ships as a 32-bit executable, but Minecraft needs the native
-    # architecture; ARM64 Windows runs x64 builds through emulation.
-    import platform
-
-    machine = (platform.machine() or "").lower()
-    if machine in {"arm64", "aarch64"}:
-        return "x64"
-    return "x64"
+    return current_target().arch
 
 
 def resolve_release(major: int = 21, architecture: str | None = None) -> JavaRelease:
-    """Ask Adoptium for the newest Temurin JDK of *major* for Windows."""
-    arch = architecture or _architecture()
+    """Ask Adoptium for the newest Temurin JDK of *major* for this OS/arch."""
+    target = current_target()
+    arch = architecture or target.arch
     query = net.query(
         {
             "architecture": arch,
             "image_type": "jdk",
-            "os": "windows",
+            "os": target.adoptium_os,
             "vendor": "eclipse",
         }
     )
@@ -126,6 +130,8 @@ def resolve_release(major: int = 21, architecture: str | None = None) -> JavaRel
         size=int(package.get("size") or 0),
         sha256=str(package.get("checksum") or ""),
         release_name=str(item.get("release_name") or ""),
+        os_name=target.adoptium_os,
+        architecture=arch,
     )
 
 
@@ -145,12 +151,46 @@ def _safe_extract(archive: zipfile.ZipFile, target: Path) -> list[str]:
     return names
 
 
+def _safe_extract_tar(archive: tarfile.TarFile, target: Path) -> list[str]:
+    """Extract a Temurin ``.tar.gz`` after rejecting escapes, links and devices."""
+    target.mkdir(parents=True, exist_ok=True)
+    root = target.resolve()
+    members = archive.getmembers()
+    for member in members:
+        candidate = (target / member.name).resolve()
+        try:
+            candidate.relative_to(root)
+        except ValueError as exc:
+            raise net.NetworkError("压缩包内包含非法路径，已停止解压") from exc
+        if member.issym() or member.islnk():
+            raise net.NetworkError("Java 压缩包包含链接条目，已拒绝解压")
+        if not (member.isfile() or member.isdir()):
+            raise net.NetworkError("Java 压缩包包含不支持的条目类型，已拒绝解压")
+    archive.extractall(target, members=members)
+    return [member.name for member in members]
+
+
+def _ensure_runtime_permissions(install_dir: Path, os_name: str) -> None:
+    """Make Java's POSIX entry points executable after tar extraction."""
+    if os_name == "windows":
+        return
+    for path in install_dir.rglob("*"):
+        if not path.is_file():
+            continue
+        rel_parts = path.relative_to(install_dir).parts
+        if "bin" in rel_parts or path.name in ("jspawnhelper", "jexec"):
+            try:
+                path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            except OSError:
+                pass
+
+
 def install_java(
     major: int = 21,
     progress: StageCallback | None = None,
     cancel: CancelCallback | None = None,
 ) -> Path:
-    """Download + extract Temurin *major* and return ``java.exe``."""
+    """Download + extract Temurin *major* and return the ``java`` executable."""
     if progress:
         progress("正在查询 Adoptium 最新版本…", 0, 0)
     release = resolve_release(major)
@@ -214,18 +254,28 @@ def install_java(
     if temp_dir.exists():
         shutil.rmtree(temp_dir, ignore_errors=True)
     try:
-        with zipfile.ZipFile(archive_path) as archive:
-            names = _safe_extract(archive, temp_dir)
-        java = _find_java(temp_dir)
+        suffix = release.filename.lower()
+        if suffix.endswith(".zip"):
+            with zipfile.ZipFile(archive_path) as archive:
+                names = _safe_extract(archive, temp_dir)
+        elif suffix.endswith((".tar.gz", ".tgz")):
+            with tarfile.open(archive_path, "r:gz") as archive:
+                names = _safe_extract_tar(archive, temp_dir)
+        else:
+            raise net.NetworkError(f"不支持的 Java 归档格式：{release.filename}")
+        java = _find_java(temp_dir, release.os_name)
         if java is None:
-            raise net.NetworkError("解压后没有找到 java.exe，压缩包可能不完整")
+            raise net.NetworkError("解压后没有找到 Java 可执行文件，压缩包可能不完整")
         # Temurin archives wrap everything in a single jdk-21.x.y+z directory;
         # flatten that one level so the runtime folder layout stays predictable.
-        top_entries = {name.split("/")[0] for name in names if name}
+        top_entries = {name.split("/")[0] for name in names if name and not name.startswith("/")}
+        top_entries.discard("")
+        top_entries.discard(".")
+        top_entries.discard("..")
         top = temp_dir / next(iter(top_entries)) if len(top_entries) == 1 else None
         if install_dir.exists():
             shutil.rmtree(install_dir, ignore_errors=True)
-        if top is not None and top.is_dir() and _find_java(top) is not None:
+        if top is not None and top.is_dir() and _find_java(top, release.os_name) is not None:
             top.rename(install_dir)
             shutil.rmtree(temp_dir, ignore_errors=True)
         else:
@@ -235,7 +285,13 @@ def install_java(
         shutil.rmtree(temp_dir, ignore_errors=True)
         raise
 
-    java = _find_java(install_dir)
+    java = _find_java(install_dir, release.os_name)
+    if java is None:
+        raise net.NetworkError("Java 安装完成但找不到可执行文件")
+    if release.os_name != "windows":
+        _ensure_runtime_permissions(install_dir, release.os_name)
+        ensure_executable(java)
+    java = _find_java(install_dir, release.os_name)
     if java is None:
         raise net.NetworkError("Java 安装完成但找不到可执行文件")
     if progress:
@@ -243,8 +299,19 @@ def install_java(
     return java
 
 
-def _find_java(root: Path) -> Path | None:
-    for pattern in ("bin/java.exe", "*/bin/java.exe", "*/*/bin/java.exe"):
+def _find_java(root: Path, os_name: str | None = None) -> Path | None:
+    name = java_executable_name(os_name)
+    patterns = (
+        f"bin/{name}",
+        f"Contents/Home/bin/{name}",
+        f"*/bin/{name}",
+        f"*/*/bin/{name}",
+        f"*/*/*/bin/{name}",
+        f"*/Contents/Home/bin/{name}",
+        f"*/*/Contents/Home/bin/{name}",
+        f"*/*/*/Contents/Home/bin/{name}",
+    )
+    for pattern in patterns:
         for candidate in root.glob(pattern):
             if candidate.is_file():
                 return candidate

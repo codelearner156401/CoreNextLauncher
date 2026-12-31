@@ -243,13 +243,14 @@ class SettingsPage(QWidget):
         self.java_combo = QComboBox()
         self.java_combo.setEditable(True)
         self.java_combo.setMinimumWidth(300)
+        java_name = "java.exe" if self.capabilities.is_windows else "java"
         self.java_combo.setToolTip(
-            "可以填写 JDK 根目录（如 C:/Java/jdk-27）、bin 目录或 java.exe；\n"
-            "启动时会自动补全 javaw.exe，兼容新版本 JDK。\n"
+            "可以填写 JDK 根目录、bin 目录或 Java 可执行文件；\n"
+            f"当前平台的可执行文件名为 {java_name}，启动时会自动补全，兼容新版本 JDK。\n"
             "下拉列表来自本机自动扫描，选择后立即生效。"
         )
         if self.java_combo.lineEdit() is not None:
-            self.java_combo.lineEdit().setPlaceholderText("JDK 根目录、bin 目录或 java.exe 均可")
+            self.java_combo.lineEdit().setPlaceholderText(f"JDK 根目录、bin 目录或 {java_name} 均可")
         java_row = QWidget()
         java_layout = QHBoxLayout(java_row)
         java_layout.setContentsMargins(0, 0, 0, 0)
@@ -257,7 +258,11 @@ class SettingsPage(QWidget):
         java_layout.addWidget(self.java_combo, 1)
         self.java_scan_button = QPushButton("自动扫描")
         self.java_scan_button.setObjectName("Ghost")
-        self.java_scan_button.setToolTip("扫描注册表、安装目录、PATH 与 Minecraft 自带运行时")
+        self.java_scan_button.setToolTip(
+            "扫描注册表、安装目录、PATH 与 Minecraft 自带运行时"
+            if self.capabilities.is_windows
+            else "扫描 /usr/lib/jvm、SDKMAN、JavaVirtualMachines、PATH 与 Minecraft 自带运行时"
+        )
         self.java_scan_button.clicked.connect(lambda: self.scan_java())
         java_layout.addWidget(self.java_scan_button)
         java_browse = QPushButton("浏览…")
@@ -265,7 +270,7 @@ class SettingsPage(QWidget):
         java_layout.addWidget(java_browse)
         java_home = QPushButton("JDK 目录")
         java_home.setObjectName("Ghost")
-        java_home.setToolTip("直接选择 JDK 根目录，启动时自动补全 bin/javaw.exe")
+        java_home.setToolTip("直接选择 JDK 根目录，启动时自动补全 Java 可执行文件")
         java_home.clicked.connect(self._browse_java_home)
         java_layout.addWidget(java_home)
         form.addRow(_field("Java 路径"), java_row)
@@ -2044,9 +2049,14 @@ class SettingsPage(QWidget):
             self.settings_saved.emit(self.values())
 
     def _browse_java(self) -> None:
-        start = self.java_combo.currentText().strip() or "C:/Program Files/Java"
+        if self.capabilities.is_windows:
+            start = self.java_combo.currentText().strip() or "C:/Program Files/Java"
+            file_filter = "可执行文件 (*.exe);;所有文件 (*)"
+        else:
+            start = self.java_combo.currentText().strip() or str(Path.home())
+            file_filter = "所有文件 (*)"
         chosen, _ = QFileDialog.getOpenFileName(
-            self, "选择 Java 可执行文件", start, "可执行文件 (*.exe);;所有文件 (*)"
+            self, "选择 Java 可执行文件", start, file_filter
         )
         if chosen:
             self.set_java_path(chosen)
@@ -2054,7 +2064,14 @@ class SettingsPage(QWidget):
     def _browse_java_home(self) -> None:
         start = self.java_combo.currentText().strip()
         if not start or not Path(start).is_dir():
-            start = "C:/Program Files/Java" if os.name == "nt" else str(Path.home())
+            if self.capabilities.is_windows:
+                start = "C:/Program Files/Java"
+            elif self.capabilities.os_key == "macos" and Path("/Library/Java/JavaVirtualMachines").is_dir():
+                start = "/Library/Java/JavaVirtualMachines"
+            elif self.capabilities.os_key == "linux" and Path("/usr/lib/jvm").is_dir():
+                start = "/usr/lib/jvm"
+            else:
+                start = str(Path.home())
         chosen = QFileDialog.getExistingDirectory(
             self, "选择 JDK 根目录（或 bin 目录）", start
         )

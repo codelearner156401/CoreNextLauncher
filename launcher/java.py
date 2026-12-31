@@ -29,10 +29,12 @@ def normalize_java_path(value: str) -> str:
         if path.is_dir():
             bin_dir = path if path.name.lower() == "bin" else path / "bin"
             names = ("javaw.exe", "java.exe") if os.name == "nt" else ("java",)
+            search_dirs = (bin_dir, path / "Contents" / "Home" / "bin")
             for name in names:
-                candidate = bin_dir / name
-                if candidate.is_file():
-                    return str(candidate.resolve())
+                for directory in search_dirs:
+                    candidate = directory / name
+                    if candidate.is_file():
+                        return str(candidate.resolve())
             # Keep a predictable path for a clear "not found" warning later.
             return str((bin_dir / names[0]).resolve())
         if path.is_file():

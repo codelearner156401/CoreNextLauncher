@@ -150,9 +150,9 @@ def capabilities_for(system: str | None = None, machine: str | None = None) -> P
             time_machine=True,
             update_check=True,
             basic_ui=True,
-            # Stage 3 must finish platform Java runtime adapters before this is
-            # enabled; the C++ capabilities command mirrors this for now.
-            java_auto_install=False,
+            # Stage 3: Temurin tar.gz runtime download, POSIX executable
+            # normalization and per-user java discovery are implemented.
+            java_auto_install=True,
         )
     return PlatformCapabilities(os_key="unknown", arch=arch, display_name="未知平台")
 

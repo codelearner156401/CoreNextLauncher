@@ -14,12 +14,14 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..paths import kernel_dir
+from ..platform.java import java_executable_names
 
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -95,21 +97,26 @@ def _pe_arch(path: Path) -> str:
     return ""
 
 
-def _java_exe(home: Path) -> Path | None:
-    """Turn a JDK root / bin directory / exe path into ``java.exe``."""
+def _java_exe(home: Path, windows: bool | None = None) -> Path | None:
+    """Turn a JDK root / bin directory / executable path into ``java``."""
+    if windows is None:
+        windows = os.name == "nt"
     home = Path(home)
     try:
         if home.is_file():
-            if home.suffix.lower() != ".exe":
-                return None
-            if home.name.lower() == "javaw.exe":
-                sibling = home.with_name("java.exe")
-                return sibling if sibling.is_file() else home
-            return home
+            if windows:
+                if home.suffix.lower() != ".exe":
+                    return None
+                if home.name.lower() == "javaw.exe":
+                    sibling = home.with_name("java.exe")
+                    return sibling if sibling.is_file() else home
+                return home
+            return home if home.name.lower() == "java" and os.access(home, os.X_OK) else None
         bin_dir = home if home.name.lower() == "bin" else home / "bin"
-        java = bin_dir / "java.exe"
-        if java.is_file():
-            return java
+        name = "java.exe" if windows else "java"
+        for candidate in (bin_dir / name, home / "Contents" / "Home" / "bin" / name):
+            if candidate.is_file() and (windows or os.access(candidate, os.X_OK)):
+                return candidate
     except OSError:
         return None
     return None
@@ -173,6 +180,8 @@ def _common_homes() -> list[Path]:
     java_home = env.get("JAVA_HOME", "").strip()
     if java_home:
         homes.append(Path(java_home))
+    if os.name != "nt":
+        return _posix_common_homes(homes)
 
     for base in (env.get("ProgramFiles"), env.get("ProgramFiles(x86)"), env.get("ProgramW6432")):
         if not base:
@@ -227,8 +236,57 @@ def _common_homes() -> list[Path]:
     return homes
 
 
-def _runtime_homes(game_dir: Path | None) -> list[Path]:
+def _posix_common_homes(homes: list[Path]) -> list[Path]:
+    """Linux/macOS common JDK locations, SDKMAN and Minecraft runtime tools."""
+    home = Path.home()
+    if sys.platform == "darwin":
+        bundles_root = [Path("/Library/Java/JavaVirtualMachines"), home / "Library/Java/JavaVirtualMachines"]
+        for root in bundles_root:
+            homes.append(root)
+            try:
+                for bundle in root.iterdir():
+                    homes.append(bundle)
+                    homes.append(bundle / "Contents" / "Home")
+            except OSError:
+                pass
+        for base in (Path("/opt/homebrew/opt"), Path("/usr/local/opt")):
+            try:
+                for item in base.glob("openjdk*"):
+                    homes.append(item / "libexec" / "openjdk.jdk" / "Contents" / "Home")
+            except OSError:
+                pass
+    else:
+        roots = (
+            Path("/usr/lib/jvm"),
+            Path("/usr/lib64/jvm"),
+            Path("/usr/java"),
+            Path("/opt/java"),
+            Path("/opt/jdk"),
+        )
+        for root in roots:
+            homes.append(root)
+            try:
+                homes.extend(p for p in root.iterdir() if p.is_dir())
+            except OSError:
+                pass
+        for base in (Path("/usr/local/sdkman/candidates/java"), home / ".sdkman/candidates/java"):
+            homes.append(base)
+            try:
+                homes.extend(p for p in base.iterdir() if p.is_dir())
+            except OSError:
+                pass
+    homes.append(home / ".jdks")
+    try:
+        homes.extend(p for p in (home / ".jdks").iterdir() if p.is_dir())
+    except OSError:
+        pass
+    return homes
+
+
+def _runtime_homes(game_dir: Path | None, windows: bool | None = None) -> list[Path]:
     """Java shipped inside a Minecraft ``runtime/`` or the managed folder."""
+    if windows is None:
+        windows = os.name == "nt"
     roots: list[Path] = []
     if game_dir:
         roots.append(Path(game_dir) / "runtime")
@@ -237,11 +295,17 @@ def _runtime_homes(game_dir: Path | None) -> list[Path]:
     for root in roots:
         if not root.is_dir():
             continue
-        patterns = (
-            "*/bin/java.exe",
-            "*/*/*/bin/java.exe",
-            "*/*/bin/java.exe",
-        )
+        if windows:
+            patterns = ("*/bin/java.exe", "*/*/*/bin/java.exe", "*/*/bin/java.exe")
+        else:
+            patterns = (
+                "*/bin/java",
+                "*/*/bin/java",
+                "*/*/*/bin/java",
+                "*/Contents/Home/bin/java",
+                "*/*/Contents/Home/bin/java",
+                "*/*/*/Contents/Home/bin/java",
+            )
         for pattern in patterns:
             try:
                 homes.extend(root.glob(pattern))
@@ -252,11 +316,34 @@ def _runtime_homes(game_dir: Path | None) -> list[Path]:
 
 def _path_homes() -> list[Path]:
     homes: list[Path] = []
-    for name in ("java.exe", "javaw.exe"):
+    for name in java_executable_names():
         found = shutil.which(name)
         if found:
             homes.append(Path(found))
     return homes
+
+
+def _binary_arch(path: Path) -> str:
+    """Return '64'/'32' from a PE, ELF or Mach-O header (usable unprivileged)."""
+    pe = _pe_arch(path)
+    if pe:
+        return pe
+    try:
+        with open(path, "rb") as handle:
+            header = handle.read(32)
+    except OSError:
+        return ""
+    if header[:4] == b"\x7fELF" and len(header) >= 5:
+        return {2: "64", 1: "32"}.get(header[4], "")
+    magic = header[:4]
+    if magic in (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf"):
+        return "64"
+    if magic in (b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xce"):
+        return "32"
+    if magic in (b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca"):
+        # Universal Mach-O: report the host architecture bitness.
+        return "64"
+    return ""
 
 
 def discover_candidates(game_dir: str | Path | None = None) -> list[tuple[Path, str]]:
@@ -347,7 +434,7 @@ def probe_java(exe: str | Path, source: str = "") -> JavaInstall | None:
             vendor = name
             break
 
-    arch = _pe_arch(path)
+    arch = _binary_arch(path)
     return JavaInstall(
         path=str(path),
         version=version,

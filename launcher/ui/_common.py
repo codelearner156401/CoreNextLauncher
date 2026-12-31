@@ -7,9 +7,6 @@ here owns widget state, so importing it is free of side effects.
 
 from __future__ import annotations
 
-import ctypes
-import os
-
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
@@ -21,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..platform.memory import total_physical_memory_mb as total_physical_memory_mb
 from .widgets import HoverCard
 
 
@@ -80,33 +78,6 @@ def _repolish(widget: QWidget) -> None:
     style = widget.style()
     style.unpolish(widget)
     style.polish(widget)
-
-
-def total_physical_memory_mb() -> int:
-    """Return installed physical memory in MiB (Windows GlobalMemoryStatusEx)."""
-    if os.name != "nt":
-        return 8192
-    try:
-        class MEMORYSTATUSEX(ctypes.Structure):
-            _fields_ = [
-                ("dwLength", ctypes.c_ulong),
-                ("dwMemoryLoad", ctypes.c_ulong),
-                ("ullTotalPhys", ctypes.c_ulonglong),
-                ("ullAvailPhys", ctypes.c_ulonglong),
-                ("ullTotalPageFile", ctypes.c_ulonglong),
-                ("ullAvailPageFile", ctypes.c_ulonglong),
-                ("ullTotalVirtual", ctypes.c_ulonglong),
-                ("ullAvailVirtual", ctypes.c_ulonglong),
-                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
-            ]
-
-        status = MEMORYSTATUSEX()
-        status.dwLength = ctypes.sizeof(status)
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-            return int(status.ullTotalPhys // (1024 * 1024))
-    except Exception:
-        pass
-    return 8192
 
 
 def _memory_text(combo: QComboBox) -> str:
