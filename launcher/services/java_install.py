@@ -152,21 +152,38 @@ def _safe_extract(archive: zipfile.ZipFile, target: Path) -> list[str]:
 
 
 def _safe_extract_tar(archive: tarfile.TarFile, target: Path) -> list[str]:
-    """Extract a Temurin ``.tar.gz`` after rejecting escapes, links and devices."""
+    """Extract a Temurin ``.tar.gz``; allow only in-tree symlinks/hardlinks.
+
+    Real Adoptium archives contain internal symlinks, so rejecting every link
+    would reject the official JDK.  Validate link destinations first, then use
+    Python's ``data`` extraction filter as a second layer against escapes,
+    special devices and setuid bits.
+    """
     target.mkdir(parents=True, exist_ok=True)
     root = target.resolve()
     members = archive.getmembers()
     for member in members:
-        candidate = (target / member.name).resolve()
+        candidate = (target / member.name).resolve(strict=False)
         try:
             candidate.relative_to(root)
         except ValueError as exc:
             raise net.NetworkError("压缩包内包含非法路径，已停止解压") from exc
-        if member.issym() or member.islnk():
-            raise net.NetworkError("Java 压缩包包含链接条目，已拒绝解压")
+        if member.issym():
+            link_target = (candidate.parent / member.linkname).resolve(strict=False)
+            try:
+                link_target.relative_to(root)
+            except ValueError as exc:
+                raise net.NetworkError("Java 压缩包包含指向目标目录外的符号链接，已拒绝解压") from exc
+        elif member.islnk():
+            link_target = (target / member.linkname).resolve(strict=False)
+            try:
+                link_target.relative_to(root)
+            except ValueError as exc:
+                raise net.NetworkError("Java 压缩包包含指向目标目录外的硬链接，已拒绝解压") from exc
         if not (member.isfile() or member.isdir()):
-            raise net.NetworkError("Java 压缩包包含不支持的条目类型，已拒绝解压")
-    archive.extractall(target, members=members)
+            if not (member.issym() or member.islnk()):
+                raise net.NetworkError("Java 压缩包包含不支持的条目类型，已拒绝解压")
+    archive.extractall(target, members=members, filter="data")
     return [member.name for member in members]
 
 

@@ -178,7 +178,17 @@ def test_tar_safety() -> None:
                 java_install._safe_extract_tar(archive, tmp / "link")
         except net.NetworkError:
             caught = True
-        check("tar symlink entries are rejected", caught)
+        check("tar symlink pointing outside target is rejected", caught)
+
+        internal = _tar_bytes(
+            [("jdk-21/bin/java", b"#!/bin/sh\n", 0o755)],
+            links=[("jdk-21/bin/java-link", "java")],
+        )
+        with tarfile.open(fileobj=io.BytesIO(internal), mode="r:gz") as archive:
+            java_install._safe_extract_tar(archive, tmp / "internal")
+        link_path = tmp / "internal" / "jdk-21" / "bin" / "java-link"
+        check("in-tree symlink allowed for official Adoptium archives", link_path.is_symlink(), link_path)
+        check("in-tree symlink resolves to bundled java", link_path.resolve() == tmp / "internal" / "jdk-21" / "bin" / "java")
 
         mode_target = tmp / "perm" / "bin"
         mode_target.mkdir(parents=True)

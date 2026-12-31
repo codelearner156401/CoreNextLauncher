@@ -68,10 +68,19 @@ jobs:
       - name: Build C++ core on macOS
         if: runner.os == 'macOS'
         run: |
-          cmake -S . -B build-macos -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_PREFIX_PATH="$(brew --prefix curl);$(brew --prefix openssl@3)" \
-            -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
-          cmake --build build-macos -j 2
+          set +e
+          {
+            cmake -S . -B build-macos -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_PREFIX_PATH="$(brew --prefix curl);$(brew --prefix openssl@3)" \
+              -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
+            cmake --build build-macos -j 2
+          } > "$RUNNER_TEMP/macos-build.log" 2>&1
+          rc=$?
+          cat "$RUNNER_TEMP/macos-build.log"
+          if [ "$rc" -ne 0 ]; then
+            python -c "import os; s=open(os.environ['RUNNER_TEMP']+'/macos-build.log',encoding='utf-8',errors='replace').read(); print('::error title=macOS C++ build failed::'+s.replace('%','%25').replace('\\r','%0D').replace('\\n','%0A')[-5000:])"
+          fi
+          exit "$rc"
 
       - name: Offline Java platform adapter tests
         run: python -B tests/test_2_1_14_stage3_platform_java.py
