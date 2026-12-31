@@ -21,7 +21,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # GitHub's arm64 macOS pool can be capacity-queued for a long time;
+        # validate the Intel runner in parallel and keep both release arches.
+        os: [ubuntu-latest, macos-15-intel, macos-latest]
     env:
       QT_QPA_PLATFORM: offscreen
       CORENEXTLAUNCHER_HOME: ${{ github.workspace }}/.ci-home-${{ matrix.os }}
