@@ -2,6 +2,7 @@
 
 #ifndef _WIN32
 
+#include <cstddef>
 #include <cstdint>
 #include <unistd.h>
 
