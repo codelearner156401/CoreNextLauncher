@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: stage3-posix-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   posix:
     name: ${{ matrix.os }} build, launch and package
