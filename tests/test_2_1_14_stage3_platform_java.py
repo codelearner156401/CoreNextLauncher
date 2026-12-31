@@ -188,7 +188,8 @@ def test_tar_safety() -> None:
             java_install._safe_extract_tar(archive, tmp / "internal")
         link_path = tmp / "internal" / "jdk-21" / "bin" / "java-link"
         check("in-tree symlink allowed for official Adoptium archives", link_path.is_symlink(), link_path)
-        check("in-tree symlink resolves to bundled java", link_path.resolve() == tmp / "internal" / "jdk-21" / "bin" / "java")
+        bundled_java = (tmp / "internal" / "jdk-21" / "bin" / "java").resolve()
+        check("in-tree symlink resolves to bundled java", link_path.resolve() == bundled_java)
 
         mode_target = tmp / "perm" / "bin"
         mode_target.mkdir(parents=True)
