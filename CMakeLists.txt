@@ -38,6 +38,11 @@ else()
     if(UNIX AND NOT APPLE)
         list(APPEND CMAKE_REQUIRED_DEFINITIONS -D_GNU_SOURCE)
     endif()
+    if(APPLE)
+        # Clang's strict C++17 mode hides the non-POSIX *_np declarations
+        # unless Darwin extensions are explicitly requested (macOS 10.15+).
+        list(APPEND CMAKE_REQUIRED_DEFINITIONS -D_DARWIN_C_SOURCE)
+    endif()
     check_symbol_exists(posix_spawn_file_actions_addchdir_np "spawn.h"
                         CNL_HAVE_POSIX_SPAWN_CHDIR)
     if(NOT CNL_HAVE_POSIX_SPAWN_CHDIR)
@@ -79,6 +84,11 @@ else()
     target_compile_definitions(mc_core PRIVATE CNL_HAVE_POSIX_SPAWN_CHDIR=1)
     if(UNIX AND NOT APPLE)
         target_compile_definitions(mc_core PRIVATE _GNU_SOURCE)
+    endif()
+    if(APPLE)
+        # posix_spawn_file_actions_addchdir_np is a Darwin extension; with
+        # CMAKE_CXX_EXTENSIONS OFF it is only declared for _DARWIN_C_SOURCE.
+        target_compile_definitions(mc_core PRIVATE _DARWIN_C_SOURCE)
     endif()
 endif()
 
